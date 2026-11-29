@@ -483,4 +483,21 @@
     <string name="dash_no_internet">Pas d\'internet</string>
     <string name="speed_server">Serveurs : %1$s (fast.com de Netflix)</string>
     <string name="remote_paste">Coller sur le téléphone SIM</string>
+    <string name="set_display_title">Options d\'affichage</string>
+    <string name="dm_system">Système</string>
+    <string name="dm_light">Clair</string>
+    <string name="dm_amoled_black">Noir AMOLED</string>
+    <string name="dm_dark">Sombre</string>
+    <string name="set_display_text">Choisissez l\'apparence de l\'application. Les changements s\'appliquent immédiatement.</string>
+    <string name="tx_title">Transcriptions d\'appels</string>
+    <string name="tx_row_sub">Relisez ce qui a été dit pendant les appels traduits</string>
+    <string name="tx_empty">Aucune transcription. Les appels traduits sont enregistrés ici.</string>
+    <string name="tx_lines">%1$d lignes</string>
+    <string name="tx_me">Vous</string>
+    <string name="tx_them">Correspondant</string>
+    <string name="tx_save">Enregistrer les transcriptions</string>
+    <string name="tx_save_sub">Conserver sur ce téléphone les sous-titres de chaque appel traduit</string>
+    <string name="testcall_title">Appel de test</string>
+    <string name="testcall_sub">Le téléphone SIM vous appelle dans 10 s et répète votre voix. Verrouillez le téléphone pour tester.</string>
+    <string name="testcall_asked">Appel dans 10 s. Verrouillez le téléphone maintenant.</string>
 </resources>

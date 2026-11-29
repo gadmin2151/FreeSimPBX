@@ -203,6 +203,9 @@ class PhoneControl(private val core: LinkCore) {
     @Volatile private var contactsAsked = false
     private var contactParts = JSONArray()
 
+    /** Asks the SIM phone for a test call in [delay] seconds (it echoes your voice back). */
+    fun testCall(delay: Int = 10) = send(JSONObject().put("op", "test-call").put("delay", delay))
+
     /** Tells the other main phones this conversation was read here. */
     fun shareRead(key: String) = send(JSONObject().put("op", "read").put("key", key))
 

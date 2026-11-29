@@ -483,4 +483,21 @@
     <string name="dash_no_internet">بدون اینترنت</string>
     <string name="speed_server">سرورها: %1$s (fast.com نتفلیکس)</string>
     <string name="remote_paste">چسباندن در گوشی سیم‌کارت</string>
+    <string name="set_display_title">گزینه‌های نمایش</string>
+    <string name="dm_system">سیستم</string>
+    <string name="dm_light">روشن</string>
+    <string name="dm_amoled_black">AMOLED مشکی</string>
+    <string name="dm_dark">تیره</string>
+    <string name="set_display_text">ظاهر برنامه را انتخاب کنید. تغییرات بلافاصله اعمال می‌شود.</string>
+    <string name="tx_title">رونوشت تماس‌ها</string>
+    <string name="tx_row_sub">آنچه در تماس‌های ترجمه‌شده گفته شد را بخوانید</string>
+    <string name="tx_empty">هنوز رونوشتی نیست. تماس‌هایی که ترجمه در آن‌ها روشن است اینجا ذخیره می‌شوند.</string>
+    <string name="tx_lines">%1$d خط</string>
+    <string name="tx_me">شما</string>
+    <string name="tx_them">تماس‌گیرنده</string>
+    <string name="tx_save">ذخیره رونوشت‌ها</string>
+    <string name="tx_save_sub">زیرنویس هر تماس ترجمه‌شده را روی این گوشی نگه دارید</string>
+    <string name="testcall_title">تماس آزمایشی</string>
+    <string name="testcall_sub">گوشی سیم‌کارت تا ۱۰ ثانیه دیگر با شما تماس می‌گیرد و صدایتان را تکرار می‌کند. برای آزمایش گوشی را قفل کنید.</string>
+    <string name="testcall_asked">تا ۱۰ ثانیه دیگر تماس گرفته می‌شود. همین حالا گوشی را قفل کنید.</string>
 </resources>

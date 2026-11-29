@@ -128,6 +128,10 @@ class GatewayControl(private val app: Context, private val rt: GatewayRuntime) {
             "locate" -> locate(from)
             "voicemail" -> { prefs.edit().putInt("no_answer_sec", o.optInt("seconds").coerceIn(0, 120)).apply(); send(status(), from) }
             "contacts" -> ContactNames.importFromPhone(app, o.optJSONArray("list"))
+            // A main phone asks for a test call (rings all main phones, echoes the mic) after a delay,
+            // so its owner can lock the screen first. No second SIM needed.
+            "test-call" -> android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(
+                { rt.testCall("+905550000002") }, o.optInt("delay", 10).coerceIn(0, 60) * 1000L)
             "contacts-get" -> rt.worker {
                 val all = ContactNames.everyNumber(app)
                 val parts = all.chunked(300).ifEmpty { listOf(emptyList()) }

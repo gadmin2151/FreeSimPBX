@@ -1,5 +1,7 @@
 package io.github.simbridge.ui
 
+import androidx.compose.material.icons.filled.PhoneCallback
+import androidx.compose.material.icons.filled.Subtitles
 import android.content.Intent
 import android.net.Uri
 import android.provider.CallLog
@@ -47,7 +49,7 @@ import kotlinx.coroutines.withContext
  */
 @Composable
 fun CallsScreen(core: LinkCore, onTool: (Tool) -> Unit, onSettings: (Int) -> Unit, onBlocked: () -> Unit, onChat: (String, String) -> Unit,
-                onDial: (String) -> Unit = {}) {
+                onDial: (String) -> Unit = {}, onTranscripts: () -> Unit = {}) {
     val ctx = LocalContext.current
     val version by core.store.version.collectAsState()
     val st by core.control.status.collectAsState()
@@ -73,6 +75,13 @@ fun CallsScreen(core: LinkCore, onTool: (Tool) -> Unit, onSettings: (Int) -> Uni
                 { GroupRow(Icons.Filled.Voicemail, stringResource(R.string.tool_calls),
                     stringResource(if (st?.vmOn == true) R.string.home_vm_on else R.string.home_vm_off), Tint.Green, { onTool(Tool.CALLS) }) },
                 { GroupRow(Icons.Filled.Translate, stringResource(R.string.calls_translate), stringResource(R.string.calls_translate_sub), Tint.Blue, { onSettings(1) }) },
+                { GroupRow(Icons.Filled.Subtitles, stringResource(R.string.tx_title), stringResource(R.string.tx_row_sub), Tint.Green, onTranscripts) },
+                {
+                    var asked by remember { mutableStateOf(false) }
+                    GroupRow(Icons.Filled.PhoneCallback, stringResource(R.string.testcall_title),
+                        stringResource(if (asked) R.string.testcall_asked else R.string.testcall_sub), Tint.Teal,
+                        { asked = core.control.testCall(10) })
+                },
                 { GroupRow(Icons.Filled.NightsStay, stringResource(R.string.quiet_title),
                     stringResource(if (core.prefs.quietOn) R.string.on else R.string.off), Tint.Purple, { onSettings(1) }) },
                 { GroupRow(Icons.Filled.Block, stringResource(R.string.calls_blocked), null, Tint.Red, onBlocked) },

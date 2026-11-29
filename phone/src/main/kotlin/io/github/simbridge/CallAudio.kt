@@ -27,7 +27,8 @@ class CallAudio {
     @Volatile private var running = false
     private var thread: Thread? = null
 
-    private var startedAt = 0L
+    var startedAt = 0L
+        private set
     private var port: MediaPort? = null
 
     @Synchronized fun start(port: MediaPort) {
@@ -63,8 +64,15 @@ class CallAudio {
             val inFmt = AudioFormat.Builder().setEncoding(AudioFormat.ENCODING_PCM_16BIT)
                 .setSampleRate(rate).setChannelMask(AudioFormat.CHANNEL_IN_MONO).build()
             val minRec = AudioRecord.getMinBufferSize(rate, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
-            rec = AudioRecord.Builder().setAudioSource(MediaRecorder.AudioSource.VOICE_COMMUNICATION)
-                .setAudioFormat(inFmt).setBufferSizeInBytes(maxOf(minRec, n * 2 * 6)).build()
+            fun openMic(): AudioRecord {
+                val r = AudioRecord.Builder().setAudioSource(MediaRecorder.AudioSource.VOICE_COMMUNICATION)
+                    .setAudioFormat(inFmt).setBufferSizeInBytes(maxOf(minRec, n * 2 * 6)).build()
+                effects.forEach { runCatching { it.release() } }; effects.clear()
+                if (AcousticEchoCanceler.isAvailable()) AcousticEchoCanceler.create(r.audioSessionId)?.let { it.enabled = true; effects += it }
+                if (NoiseSuppressor.isAvailable()) NoiseSuppressor.create(r.audioSessionId)?.let { it.enabled = true; effects += it }
+                r.startRecording()
+                return r
+            }
             val outFmt = AudioFormat.Builder().setEncoding(AudioFormat.ENCODING_PCM_16BIT)
                 .setSampleRate(rate).setChannelMask(AudioFormat.CHANNEL_OUT_MONO).build()
             val minPlay = AudioTrack.getMinBufferSize(rate, AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_16BIT)
@@ -73,26 +81,47 @@ class CallAudio {
                     .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build())
                 .setAudioFormat(outFmt).setBufferSizeInBytes(maxOf(minPlay, n * 2 * 6))
                 .setTransferMode(AudioTrack.MODE_STREAM).build()
-            if (AcousticEchoCanceler.isAvailable()) AcousticEchoCanceler.create(rec.audioSessionId)?.let { it.enabled = true; effects += it }
-            if (NoiseSuppressor.isAvailable()) NoiseSuppressor.create(rec.audioSessionId)?.let { it.enabled = true; effects += it }
-
-            rec.startRecording()
+            // Ask for microphone access before opening it: a recorder opened while Android blocks
+            // the mic (call answered from the lock screen, app in the background) stays silent.
+            LinkService.ensureMic()
+            rec = openMic()
             track.play()
             val buf = ShortArray(n)
             val zero = ShortArray(n)
             repeat(2) { track.write(zero, 0, n) }
             var upPeak = 0; var downPeak = 0; var frames = 0
-            val silenced = runCatching { rec.activeRecordingConfiguration?.isClientSilenced }.getOrNull()
+            val silenced = runCatching { rec?.activeRecordingConfiguration?.isClientSilenced }.getOrNull()
             AudioMeter.rate = rate
             Log.i("audio: started ${rate}Hz, aec=${effects.size}, micSilenced=$silenced")
+            // Mic watchdog: Android may silence the recorder (no mic access yet) or the audio server
+            // may drop it (route change). Then reopen it, up to 10 times a call, at most every 3 s.
+            var silentFrames = 0; var reopened = 0; var lastReopen = 0L
+            fun reopen(why: String) {
+                if (reopened >= 10 || System.currentTimeMillis() - lastReopen < 3000) return
+                reopened++; lastReopen = System.currentTimeMillis(); silentFrames = 0
+                Log.w("audio: reopening the microphone ($why)")
+                LinkService.micLost()
+                LinkService.ensureMic()
+                runCatching { rec?.stop() }; rec?.release()
+                rec = runCatching { openMic() }.getOrElse { Log.w("audio: mic reopen failed", it); null }
+            }
             while (running) {
+                val mic = rec ?: run { Thread.sleep(20); reopen("no recorder"); null }
                 var got = 0
-                while (got < n && running) {
-                    val r = rec.read(buf, got, n - got)
-                    if (r <= 0) break
+                var err = 0
+                while (mic != null && got < n && running) {
+                    val r = mic.read(buf, got, n - got)
+                    if (r <= 0) { err = r; break }
                     got += r
                 }
-                if (got < n) { Thread.sleep(5); continue }
+                if (mic == null || got < n) {
+                    if (err < 0) reopen("read error $err")
+                    if (mic == null) java.util.Arrays.fill(buf, 0) else { Thread.sleep(5); continue }
+                }
+                if (frames % 50 == 0 && mic != null &&
+                    runCatching { mic.activeRecordingConfiguration?.isClientSilenced }.getOrNull() == true) reopen("silenced by Android")
+                // A real microphone is never exactly zero for 3 s; all-zero input means it's blocked.
+                if (!muted && buf.all { it.toInt() == 0 }) { if (++silentFrames >= 150) reopen("3 s of digital silence") } else silentFrames = 0
                 val tr = translator
                 val up = if (muted) zero else tr?.uplink(buf) ?: buf
                 port.writeFrame(up.copyOf())

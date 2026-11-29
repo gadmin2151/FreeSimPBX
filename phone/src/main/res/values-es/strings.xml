@@ -483,4 +483,21 @@
     <string name="dash_no_internet">Sin internet</string>
     <string name="speed_server">Servidores: %1$s (fast.com de Netflix)</string>
     <string name="remote_paste">Pegar en el teléfono SIM</string>
+    <string name="set_display_title">Opciones de pantalla</string>
+    <string name="dm_system">Sistema</string>
+    <string name="dm_light">Claro</string>
+    <string name="dm_amoled_black">AMOLED Negro</string>
+    <string name="dm_dark">Oscuro</string>
+    <string name="set_display_text">Elige el aspecto de la app. Los cambios se aplican al instante.</string>
+    <string name="tx_title">Transcripciones de llamadas</string>
+    <string name="tx_row_sub">Lee lo que se dijo en las llamadas traducidas</string>
+    <string name="tx_empty">Aún no hay transcripciones. Aquí se guardan las llamadas con traducción.</string>
+    <string name="tx_lines">%1$d líneas</string>
+    <string name="tx_me">Tú</string>
+    <string name="tx_them">Llamante</string>
+    <string name="tx_save">Guardar transcripciones</string>
+    <string name="tx_save_sub">Guarda en este teléfono los subtítulos de cada llamada traducida</string>
+    <string name="testcall_title">Llamada de prueba</string>
+    <string name="testcall_sub">El teléfono SIM te llama en 10 s y repite tu voz. Bloquea el teléfono para probar.</string>
+    <string name="testcall_asked">Llamando en 10 s. Bloquea el teléfono ahora.</string>
 </resources>

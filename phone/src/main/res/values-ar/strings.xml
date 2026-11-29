@@ -483,4 +483,21 @@
     <string name="dash_no_internet">لا يوجد إنترنت</string>
     <string name="speed_server">الخوادم: %1$s (fast.com من Netflix)</string>
     <string name="remote_paste">لصق على هاتف SIM</string>
+    <string name="set_display_title">خيارات العرض</string>
+    <string name="dm_system">النظام</string>
+    <string name="dm_light">فاتح</string>
+    <string name="dm_amoled_black">أسود AMOLED</string>
+    <string name="dm_dark">داكن</string>
+    <string name="set_display_text">اختر مظهر التطبيق. تُطبَّق التغييرات فورًا.</string>
+    <string name="tx_title">نصوص المكالمات</string>
+    <string name="tx_row_sub">اقرأ ما قيل في المكالمات المترجمة</string>
+    <string name="tx_empty">لا توجد نصوص بعد. تُحفظ هنا المكالمات التي تكون الترجمة فيها مفعّلة.</string>
+    <string name="tx_lines">%1$d سطر</string>
+    <string name="tx_me">أنت</string>
+    <string name="tx_them">المتصل</string>
+    <string name="tx_save">حفظ النصوص</string>
+    <string name="tx_save_sub">احتفظ على هذا الهاتف بنص كل مكالمة مترجمة</string>
+    <string name="testcall_title">مكالمة تجريبية</string>
+    <string name="testcall_sub">سيتصل بك هاتف SIM خلال 10 ثوانٍ ويكرر صوتك. اقفل الهاتف للاختبار.</string>
+    <string name="testcall_asked">الاتصال خلال 10 ثوانٍ. اقفل الهاتف الآن.</string>
 </resources>

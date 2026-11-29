@@ -25,9 +25,11 @@ object Captions {
     var info by mutableStateOf("")
     var mode by mutableStateOf(TranslateMode.OFF)
     private val main = Handler(Looper.getMainLooper())
-    fun add(c: Caption) { main.post { lines += c; if (lines.size > 300) lines.removeAt(0) } }
+    /** Told about every new or changed line (main thread): the call notification shows it on the lock screen. */
+    @Volatile var onChange: ((Caption) -> Unit)? = null
+    fun add(c: Caption) { main.post { lines += c; if (lines.size > 300) lines.removeAt(0); onChange?.invoke(c) } }
     fun update(id: Long, translated: String) {
-        main.post { val i = lines.indexOfFirst { it.id == id }; if (i >= 0) lines[i] = lines[i].copy(translated = translated) }
+        main.post { val i = lines.indexOfFirst { it.id == id }; if (i >= 0) { lines[i] = lines[i].copy(translated = translated); onChange?.invoke(lines[i]) } }
     }
     /** The line being spoken right now (one per direction); the final caption replaces it. */
     fun live(fromCaller: Boolean, heard: String, translated: String?) {
@@ -35,6 +37,7 @@ object Captions {
             val c = Caption(if (fromCaller) LIVE_CALLER else LIVE_ME, fromCaller, heard, translated)
             val i = lines.indexOfFirst { it.id == c.id }
             if (i >= 0) lines[i] = c else lines += c
+            onChange?.invoke(c)
         }
     }
     fun endLive(fromCaller: Boolean) { main.post { lines.removeAll { it.id == if (fromCaller) LIVE_CALLER else LIVE_ME } } }

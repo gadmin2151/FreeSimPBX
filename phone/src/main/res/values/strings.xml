@@ -519,4 +519,26 @@
     <string name="dash_no_internet">No internet</string>
     <string name="speed_server">Servers: %1$s (fast.com by Netflix)</string>
     <string name="remote_paste">Paste to SIM phone</string>
+    <string name="set_display_title">Display Options</string>
+    <string name="dm_system">System</string>
+    <string name="dm_light">Light</string>
+    <string name="dm_amoled_black">AMOLED Black</string>
+    <string name="dm_dark">Dark</string>
+    <string name="set_display_text">Choose how the app looks. Changes apply instantly.</string>
+    <string name="display_options">Display options</string>
+    <string name="mode_system_default">System Default</string>
+    <string name="mode_light">Light</string>
+    <string name="mode_dark">Dark</string>
+    <string name="mode_amoled_black">AMOLED Black</string>
+    <string name="tx_title">Call transcripts</string>
+    <string name="tx_row_sub">Read what was said in translated calls</string>
+    <string name="tx_empty">No transcripts yet. Calls with translation on are saved here.</string>
+    <string name="tx_lines">%1$d lines</string>
+    <string name="tx_me">You</string>
+    <string name="tx_them">Caller</string>
+    <string name="tx_save">Save transcripts</string>
+    <string name="tx_save_sub">Keep the captions of every translated call on this phone</string>
+    <string name="testcall_title">Test call</string>
+    <string name="testcall_sub">The SIM phone calls you in 10 s and repeats your voice. Lock the phone to test.</string>
+    <string name="testcall_asked">Calling in 10 s. Lock the phone now.</string>
 </resources>
