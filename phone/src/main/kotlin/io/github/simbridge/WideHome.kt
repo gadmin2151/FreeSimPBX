@@ -57,7 +57,7 @@ fun isWide() = LocalConfiguration.current.screenWidthDp >= 600
 private fun tabOf(s: Screen): Int = when (s) {
     is Screen.Home -> s.tab
     is Screen.Chat, Screen.NewChat -> Tabs.MESSAGES
-    Screen.Blocked -> Tabs.CALLS
+    Screen.Blocked, Screen.Transcripts -> Tabs.CALLS
     is Screen.Tool -> if (s.tool == Tool.CALLS) Tabs.CALLS else Tabs.SIM
     is Screen.Settings, Screen.Recordings -> Tabs.SETTINGS
     Screen.Remote -> Tabs.SIM
@@ -99,7 +99,8 @@ fun WideHome(core: LinkCore, s: Screen, go: (Screen) -> Unit) {
         if (twoPane || s is Screen.Home) Box(if (twoPane) Modifier.width(listWidth).fillMaxHeight() else Modifier.weight(1f).fillMaxHeight()) {
             when (tab) {
                 Tabs.MESSAGES -> ConversationsScreen(core, { k, a -> go(Screen.Chat(k, a)) }, { go(Screen.NewChat) }) { go(Screen.Settings(2)) }
-                Tabs.CALLS -> CallsScreen(core, { go(Screen.Tool(it)) }, { go(Screen.Settings(it)) }, { go(Screen.Blocked) }, { k, a -> go(Screen.Chat(k, a)) }) { go(Screen.Dialer(it)) }
+                Tabs.CALLS -> CallsScreen(core, { go(Screen.Tool(it)) }, { go(Screen.Settings(it)) }, { go(Screen.Blocked) }, { k, a -> go(Screen.Chat(k, a)) },
+                    onDial = { go(Screen.Dialer(it)) }, onTranscripts = { go(Screen.Transcripts) })
                 Tabs.SIM -> SimPhoneScreen(core, null, { t -> t?.let { go(Screen.Tool(it)) } }) { go(Screen.Remote) }
                 else -> SettingsScreen(core, null, { sec -> sec?.let { go(Screen.Settings(it)) } })
             }
@@ -132,6 +133,7 @@ fun WideHome(core: LinkCore, s: Screen, go: (Screen) -> Unit) {
                         onRecordings = { go(Screen.Recordings) })
                     Screen.Recordings -> RecordingsScreen { go(Screen.Settings(1)) }
                     Screen.Blocked -> BlockedScreen(core, back)
+                    Screen.Transcripts -> io.github.simbridge.ui.TranscriptsScreen(core, back)
                     else -> EmptyPane()
                 }
             }

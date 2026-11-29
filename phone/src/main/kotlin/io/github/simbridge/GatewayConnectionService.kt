@@ -89,6 +89,17 @@ class GatewayConnection(private val core: LinkCore, private val leg: CallLeg, pr
         Captions.clear()
         audio.translator = CallTranslator(core.context, core.prefs, f.sampleRate, f.frameSamples)
         if (core.prefs.captionBubble) bubble = CaptionBubble(core.context).also { it.show() }
+        // The bubble can't draw over the lock screen: the call notification carries the newest
+        // line too, and its Translate button opens the captions page over the lock screen.
+        var lastShown = 0L
+        Captions.onChange = { c ->
+            val now = android.os.SystemClock.elapsedRealtime()
+            if (ActiveCall.current === this && c.heard.isNotBlank() && (c.id >= 0 || now - lastShown > 1500)) {
+                lastShown = now
+                val who = if (c.fromCaller) "◀" else "▶"
+                core.notifier.inCall(label, recorder != null, "$who ${c.translated?.takeIf { it.isNotBlank() } ?: c.heard}")
+            }
+        }
     }
     private var bubble: CaptionBubble? = null
 
@@ -171,6 +182,12 @@ class GatewayConnection(private val core: LinkCore, private val leg: CallLeg, pr
                             core.notifier.cancelIncoming()
                             core.notifier.inCall(label, recording = false)
                             if (core.prefs.autoRecord) startRecording()
+                            // Answered on the lock screen with translation on: the bubble sits under the
+                            // lock screen, so open the captions page, which shows over it.
+                            val km = core.context.getSystemService(android.app.KeyguardManager::class.java)
+                            if (km.isKeyguardLocked && core.prefs.translateMode != TranslateMode.OFF && !Telecom.selfManaged(core.context))
+                                runCatching { core.context.startActivity(android.content.Intent(core.context, CaptionActivity::class.java)
+                                    .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) }
                         }
                     }
                     LegState.ENDED -> remoteEnded(leg.endCause)
@@ -234,6 +251,15 @@ class GatewayConnection(private val core: LinkCore, private val leg: CallLeg, pr
         bubble = null
         if (boosted) { boosted = false; WifiBoost.release() }
         audio.quality(core.context)?.takeIf { it.seconds >= 5 }?.let { q -> core.prefs.lastCall = q.json(); Log.i("call quality: ${q.seconds}s gaps=${q.gaps} late=${q.late}") }
+        Captions.onChange = null
+        // Keep the call's captions to read later (Calls > Call transcripts).
+        if (audio.translator != null && core.prefs.saveTranscripts) {
+            val who = label; val num = leg.remote.number.orEmpty(); val start = audio.startedAt
+            android.os.Handler(android.os.Looper.getMainLooper()).post {
+                val snap = Captions.lines.toList()
+                Thread { Transcripts.save(core.context, who, num, start.takeIf { it > 0 } ?: System.currentTimeMillis(), snap) }.start()
+            }
+        }
         Thread { audio.stop(); audio.translator?.close(); audio.translator = null }.start()
         core.legs.remove(leg.id)
         setDisconnected(dc)

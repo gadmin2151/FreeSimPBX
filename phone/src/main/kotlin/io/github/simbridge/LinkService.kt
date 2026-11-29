@@ -100,6 +100,23 @@ class LinkService : Service() {
         /** Call when a call goes active; must run on the main thread. */
         fun onCallActive() { instance?.upgradeForCall() }
 
+        /**
+         * Makes sure the service holds microphone access before call audio opens the mic. Safe from
+         * any thread: hops to the main thread and waits up to 1 s. Also re-checks after the
+         * service was restarted in the background (update, low memory), when the flag is stale.
+         */
+        fun ensureMic() {
+            val s = instance ?: return
+            val main = android.os.Looper.getMainLooper()
+            if (android.os.Looper.myLooper() == main) { s.upgradeForCall(); return }
+            val done = java.util.concurrent.CountDownLatch(1)
+            android.os.Handler(main).post { runCatching { s.upgradeForCall() }; done.countDown() }
+            runCatching { done.await(1, java.util.concurrent.TimeUnit.SECONDS) }
+        }
+
+        /** The recorder was silenced although we thought we had the mic: ask Android again. */
+        fun micLost() { micReady = false }
+
         private const val EXTRA_UI = "ui"
 
         /** [fromUi]: called while one of our screens is visible, so the microphone type sticks. */

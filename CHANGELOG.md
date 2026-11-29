@@ -1,5 +1,23 @@
 # Changelog
 
+## SimBridge 2.9.1
+
+Update both apps. Pairing is kept.
+
+- **Light, dark and AMOLED black:** Settings > App > Display: follow the system, always light,
+  always dark, or pure black for OLED screens. Changes apply at once on every screen.
+- **Call transcripts:** every translated call is saved with what each side said and its
+  translation. Read, share or delete them in Calls > Call transcripts (can be turned off there).
+- **Microphone fix:** on some calls the other side couldn't hear you. SimBridge now asks Android
+  for the microphone before opening it, and reopens it when Android silences it, when it returns
+  pure silence for 3 s, or when the audio system drops it.
+- **Translation on the lock screen:** answering from the lock screen with translation on now opens
+  the captions page over the lock screen, and the call notification shows the newest line (the
+  floating bubble can't draw over the lock screen).
+- **Test call:** Calls > Test call. The SIM phone calls you after 10 s and repeats your voice, so
+  you can test calls, the lock screen and translation without a second phone. Needs the 2.9.1
+  SimBridge Gateway.
+
 ## SimBridge 2.9.0
 
 Update both apps. Pairing is kept.

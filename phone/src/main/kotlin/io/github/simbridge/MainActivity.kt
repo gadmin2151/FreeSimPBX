@@ -38,6 +38,8 @@ sealed interface Screen {
     data class Settings(val section: Int) : Screen
     data class Tool(val tool: io.github.simbridge.ui.Tool) : Screen
     data object Blocked : Screen
+    /** Saved call transcripts. */
+    data object Transcripts : Screen
     data object Recordings : Screen
     data object Remote : Screen
     /** The full-page keypad (devices without a Phone app). */
@@ -72,6 +74,7 @@ class MainActivity : ComponentActivity() {
                     BackHandler(enabled = (s as? Screen.Home)?.tab != io.github.simbridge.ui.Tabs.SIM) {
                         screen.value = when (s) {
                             Screen.Blocked -> Screen.Home(io.github.simbridge.ui.Tabs.CALLS)
+                            Screen.Transcripts -> Screen.Home(io.github.simbridge.ui.Tabs.CALLS)
                             Screen.Recordings -> Screen.Settings(1)
                             is Screen.Chat, Screen.NewChat -> Screen.Home(io.github.simbridge.ui.Tabs.MESSAGES)
                             is Screen.Settings -> Screen.Home(io.github.simbridge.ui.Tabs.SETTINGS)
@@ -111,7 +114,8 @@ class MainActivity : ComponentActivity() {
                                 onRemote = { screen.value = Screen.Remote },
                                 onSettingsSection = { screen.value = Screen.Settings(it) },
                                 onBlocked = { screen.value = Screen.Blocked },
-                                onDial = { screen.value = Screen.Dialer(it) })
+                                onDial = { screen.value = Screen.Dialer(it) },
+                                onTranscripts = { screen.value = Screen.Transcripts })
                             is Screen.Tool -> io.github.simbridge.ui.SimPhoneScreen(core, cur.tool,
                                 onTool = { t -> screen.value = if (t == null) Screen.Home(lastTab) else Screen.Tool(t) },
                                 onRemote = { screen.value = Screen.Remote })
@@ -126,6 +130,7 @@ class MainActivity : ComponentActivity() {
                                 onRecordings = { screen.value = Screen.Recordings })
                             Screen.Recordings -> io.github.simbridge.ui.RecordingsScreen { screen.value = Screen.Settings(1) }
                             Screen.Blocked -> io.github.simbridge.ui.BlockedScreen(core) { home(io.github.simbridge.ui.Tabs.CALLS) }
+                            Screen.Transcripts -> io.github.simbridge.ui.TranscriptsScreen(core) { home(io.github.simbridge.ui.Tabs.CALLS) }
                         }
                     }
                 }

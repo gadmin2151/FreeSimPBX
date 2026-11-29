@@ -518,4 +518,26 @@
     <string name="dash_no_internet">İnternet yok</string>
     <string name="speed_server">Sunucular: %1$s (Netflix fast.com)</string>
     <string name="remote_paste">SIM telefona yapıştır</string>
+    <string name="set_display_title">Görüntü Seçenekleri</string>
+    <string name="dm_system">Sistem</string>
+    <string name="dm_light">Açık</string>
+    <string name="dm_amoled_black">AMOLED Siyah</string>
+    <string name="dm_dark">Karanlık</string>
+    <string name="set_display_text">Uygulamanın görünümünü seçin. Değişiklikler anında uygulanır.</string>
+    <string name="display_options">Görüntü seçenekleri</string>
+    <string name="mode_system_default">Sistem Varsayılanı</string>
+    <string name="mode_light">Aydınlık</string>
+    <string name="mode_dark">Karanlık</string>
+    <string name="mode_amoled_black">AMOLED Siyah</string>
+    <string name="tx_title">Arama dökümleri</string>
+    <string name="tx_row_sub">Çevrilen aramalarda söylenenleri okuyun</string>
+    <string name="tx_empty">Henüz döküm yok. Çevirinin açık olduğu aramalar burada saklanır.</string>
+    <string name="tx_lines">%1$d satır</string>
+    <string name="tx_me">Siz</string>
+    <string name="tx_them">Arayan</string>
+    <string name="tx_save">Dökümleri kaydet</string>
+    <string name="tx_save_sub">Çevrilen her aramanın altyazılarını bu telefonda saklayın</string>
+    <string name="testcall_title">Test araması</string>
+    <string name="testcall_sub">SIM telefon 10 sn içinde sizi arar ve sesinizi tekrarlar. Test için telefonu kilitleyin.</string>
+    <string name="testcall_asked">10 sn içinde aranacaksınız. Telefonu şimdi kilitleyin.</string>
 </resources>

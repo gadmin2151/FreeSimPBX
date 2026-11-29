@@ -171,7 +171,8 @@ class Notifier(private val context: Context, private val core: LinkCore) {
     fun micAllowed() = nm.cancel(ID_MIC)
 
     /** Shown during a SimBridge call: Record / Stop recording. Wear OS and cars show the action too. */
-    fun inCall(who: String, recording: Boolean) {
+    /** [caption]: the latest translated line, shown in the notification so it reads on the lock screen too. */
+    fun inCall(who: String, recording: Boolean, caption: String? = null) {
         val name = core.contacts.lookup(who)?.name ?: who.ifBlank { "Call" }
         val action = if (recording) RecordReceiver.STOP else RecordReceiver.START
         val pi = PendingIntent.getBroadcast(context, 11, Intent(context, RecordReceiver::class.java).setAction(action),
@@ -182,7 +183,15 @@ class Notifier(private val context: Context, private val core: LinkCore) {
         val n = Notification.Builder(context, CH_CALL)
             .setSmallIcon(R.drawable.ic_link)
             .setContentTitle(if (recording) context.getString(R.string.n_recording, name) else context.getString(R.string.n_call_with, name))
-            .setContentText(if (recording) context.getString(R.string.n_rec_saved_end) else context.getString(R.string.n_tap_record))
+            .setContentText(caption ?: if (recording) context.getString(R.string.n_rec_saved_end) else context.getString(R.string.n_tap_record))
+            .apply {
+                if (caption != null) {
+                    style = Notification.BigTextStyle().bigText(caption)
+                    // Captions are the point of this notification during a translated call, also when locked.
+                    setVisibility(Notification.VISIBILITY_PUBLIC)
+                    setOnlyAlertOnce(true)
+                }
+            }
             .setOngoing(true).setUsesChronometer(true).setShowWhen(true)
             .setCategory(Notification.CATEGORY_CALL)
             .setContentIntent(captions)

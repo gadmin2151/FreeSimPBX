@@ -11,6 +11,14 @@ import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
+/** Display theme: follow the system, force light, or AMOLED pure-black for OLED power savings. */
+enum class DisplayMode(val stringRes: Int) {
+    SYSTEM(R.string.dm_system),
+    LIGHT(R.string.dm_light),
+    DARK(R.string.dm_dark),
+    AMOLED_BLACK(R.string.dm_amoled_black);
+}
+
 /** The gateway this phone is paired with: its random id, pinned TLS key, password and port. */
 data class PairedGateway(val id: String, val fingerprint: String, val password: String, val tlsPort: Int) {
     companion object {
@@ -66,6 +74,11 @@ class Prefs(context: Context) {
     var fullScreenCalls: Boolean
         get() = p.getBoolean("full_screen_calls", true)
         set(v) = p.edit().putBoolean("full_screen_calls", v).apply()
+
+    /** Keep a transcript of every translated call (Calls > Call transcripts). */
+    var saveTranscripts: Boolean
+        get() = p.getBoolean("save_transcripts", true)
+        set(v) = p.edit().putBoolean("save_transcripts", v).apply()
 
     var autoRecord: Boolean
         get() = p.getBoolean("auto_record", false)
@@ -188,6 +201,13 @@ class Prefs(context: Context) {
     var blockHidden: Boolean
         get() = p.getBoolean("block_hidden", false)
         set(v) = p.edit().putBoolean("block_hidden", v).apply()
+
+    /** Display theme. Compose state, so changing it re-themes every screen at once (no app restart). */
+    private val displayModeState = androidx.compose.runtime.mutableStateOf(
+        runCatching { DisplayMode.valueOf(p.getString("display_mode", null) ?: "SYSTEM") }.getOrDefault(DisplayMode.SYSTEM))
+    var displayMode: DisplayMode
+        get() = displayModeState.value
+        set(v) { displayModeState.value = v; p.edit().putString("display_mode", v.name).apply() }
 
     /** Calls: translation mode each call starts in (can be changed during the call). */
     var translateMode: TranslateMode

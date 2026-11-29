@@ -34,6 +34,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import io.github.simbridge.DisplayMode
 import io.github.simbridge.LinkApp
 import io.github.simbridge.Notifier
 import kotlinx.coroutines.Dispatchers
@@ -45,14 +46,26 @@ import java.util.Locale
 
 @Composable
 fun LinkTheme(content: @Composable () -> Unit) {
-    val dark = isSystemInDarkTheme()
     val ctx = LocalContext.current
-    val scheme = when {
-        Build.VERSION.SDK_INT >= 31 && dark -> dynamicDarkColorScheme(ctx)
+    val displayMode = LinkApp.core(ctx).prefs.displayMode
+    val useDark = when (displayMode) {
+        DisplayMode.SYSTEM -> isSystemInDarkTheme()
+        DisplayMode.LIGHT -> false
+        DisplayMode.DARK, DisplayMode.AMOLED_BLACK -> true
+    }
+    val base = when {
+        Build.VERSION.SDK_INT >= 31 && useDark -> dynamicDarkColorScheme(ctx)
         Build.VERSION.SDK_INT >= 31 -> dynamicLightColorScheme(ctx)
-        dark -> darkColorScheme()
+        useDark -> darkColorScheme()
         else -> lightColorScheme(primary = Color(0xFF1A73E8))
     }
+    // AMOLED: every background and container is true #000000 so OLED pixels switch off; cards stay readable with a faint lift.
+    val scheme = if (displayMode == DisplayMode.AMOLED_BLACK) base.copy(
+        background = Color.Black, surface = Color.Black, surfaceDim = Color.Black,
+        surfaceContainerLowest = Color.Black, surfaceContainerLow = Color.Black, surfaceContainer = Color.Black,
+        surfaceContainerHigh = Color(0xFF0C0C0C), surfaceContainerHighest = Color(0xFF151515),
+        surfaceVariant = Color(0xFF151515), surfaceBright = Color(0xFF151515),
+    ) else base
     MaterialTheme(colorScheme = scheme, content = content)
 }
 

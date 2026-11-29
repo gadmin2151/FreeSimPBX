@@ -483,4 +483,21 @@
     <string name="dash_no_internet">Нет интернета</string>
     <string name="speed_server">Серверы: %1$s (fast.com от Netflix)</string>
     <string name="remote_paste">Вставить на SIM-телефоне</string>
+    <string name="set_display_title">Параметры отображения</string>
+    <string name="dm_system">Система</string>
+    <string name="dm_light">Светлая</string>
+    <string name="dm_amoled_black">AMOLED чёрный</string>
+    <string name="dm_dark">Тёмная</string>
+    <string name="set_display_text">Выберите оформление приложения. Изменения применяются сразу.</string>
+    <string name="tx_title">Расшифровки звонков</string>
+    <string name="tx_row_sub">Прочитайте, что говорилось в переведённых звонках</string>
+    <string name="tx_empty">Расшифровок пока нет. Здесь сохраняются звонки с переводом.</string>
+    <string name="tx_lines">Строк: %1$d</string>
+    <string name="tx_me">Вы</string>
+    <string name="tx_them">Собеседник</string>
+    <string name="tx_save">Сохранять расшифровки</string>
+    <string name="tx_save_sub">Хранить на этом телефоне субтитры каждого переведённого звонка</string>
+    <string name="testcall_title">Тестовый звонок</string>
+    <string name="testcall_sub">SIM-телефон позвонит вам через 10 с и повторит ваш голос. Заблокируйте телефон для проверки.</string>
+    <string name="testcall_asked">Звонок через 10 с. Заблокируйте телефон.</string>
 </resources>

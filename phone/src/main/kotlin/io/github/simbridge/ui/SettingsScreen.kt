@@ -37,6 +37,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.TopAppBar
@@ -75,6 +76,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
+import io.github.simbridge.DisplayMode
 import io.github.simbridge.LinkCore
 import io.github.simbridge.PairedGateway
 import androidx.compose.material.icons.filled.QrCodeScanner
@@ -323,6 +325,18 @@ fun SettingsScreen(core: LinkCore, section: Int? = null, onSection: (Int?) -> Un
             }
             if (tab == 3) {
                 SecurityExtrasCard(core)
+                // Display options (applies instantly, no restart)
+                val dm = core.prefs.displayMode
+                Card(Icons.Filled.Visibility, stringResource(R.string.set_display_title), stringResource(R.string.set_display_text), ok = true) {
+                    for (mode in DisplayMode.values()) {
+                        Row(Modifier.fillMaxWidth().clickable { core.prefs.displayMode = mode }.padding(vertical = 2.dp),
+                            verticalAlignment = Alignment.CenterVertically) {
+                            RadioButton(selected = dm == mode, onClick = { core.prefs.displayMode = mode })
+                            Text(stringResource(mode.stringRes), style = MaterialTheme.typography.bodyLarge)
+                        }
+                    }
+                }
+                
                 Card(Icons.Filled.Refresh, stringResource(R.string.set_updates),
                     latest?.let { stringResource(R.string.set_update_available, it) } ?: stringResource(R.string.set_updates_text, io.github.simbridge.BuildConfig.VERSION_NAME),
                     ok = latest == null) {
