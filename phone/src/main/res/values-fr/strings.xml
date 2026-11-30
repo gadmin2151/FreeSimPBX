@@ -500,4 +500,12 @@
     <string name="testcall_title">Appel de test</string>
     <string name="testcall_sub">Le téléphone SIM vous appelle dans 10 s et répète votre voix. Verrouillez le téléphone pour tester.</string>
     <string name="testcall_asked">Appel dans 10 s. Verrouillez le téléphone maintenant.</string>
+    <string name="mic_blocked_title">Votre correspondant ne vous entend pas</string>
+    <string name="mic_blocked_text">Votre téléphone n\'a donné aucun son du micro à SimBridge. Désactivez les fonctions d\'appel du téléphone (sur Samsung : Galaxy AI Traduction en direct, Assistant d\'appel, Focus vocal) et vérifiez Confidentialité > Accès au micro.</string>
+    <string name="chk_mic">Micro</string>
+    <string name="chk_mic_sub">Vérifier que SimBridge reçoit le son du micro</string>
+    <string name="chk_mic_running">Écoute… dites quelque chose</string>
+    <string name="chk_mic_blocked">Aucune source de micro ne donne de son. Vérifiez Confidentialité > Accès au micro et les fonctions d\'appel du téléphone.</string>
+    <string name="chk_mic_ok">Fonctionne (source : %1$s)</string>
+    <string name="chk_mic_test">Tester</string>
 </resources>

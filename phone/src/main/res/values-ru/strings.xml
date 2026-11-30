@@ -500,4 +500,12 @@
     <string name="testcall_title">Тестовый звонок</string>
     <string name="testcall_sub">SIM-телефон позвонит вам через 10 с и повторит ваш голос. Заблокируйте телефон для проверки.</string>
     <string name="testcall_asked">Звонок через 10 с. Заблокируйте телефон.</string>
+    <string name="mic_blocked_title">Собеседник вас не слышит</string>
+    <string name="mic_blocked_text">Телефон не передаёт SimBridge звук с микрофона. Отключите встроенные функции звонков (на Samsung: Galaxy AI Синхронный перевод, Помощник вызовов, Фокус на голосе) и проверьте Конфиденциальность > Доступ к микрофону.</string>
+    <string name="chk_mic">Микрофон</string>
+    <string name="chk_mic_sub">Проверить, что SimBridge получает звук с микрофона</string>
+    <string name="chk_mic_running">Слушаю… скажите что-нибудь</string>
+    <string name="chk_mic_blocked">Нет звука ни с одного источника микрофона. Проверьте Конфиденциальность > Доступ к микрофону и встроенные функции звонков.</string>
+    <string name="chk_mic_ok">Работает (источник: %1$s)</string>
+    <string name="chk_mic_test">Проверить</string>
 </resources>

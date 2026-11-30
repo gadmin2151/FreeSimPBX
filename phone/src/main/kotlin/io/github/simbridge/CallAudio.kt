@@ -18,7 +18,12 @@ import kotlin.math.abs
  * buffer is played. Telecom already put the phone in communication mode, so routing
  * (earpiece / speaker / Bluetooth) follows Google's call screen.
  */
-class CallAudio {
+class CallAudio(
+    /** Remembers which microphone source works on this phone (some phones silence the voice-call one). */
+    private val prefs: Prefs? = null,
+    /** Every microphone source stayed silent: tell the user what blocks it. */
+    private val onMicBlocked: () -> Unit = {},
+) {
     @Volatile var muted = false
     /** Set while the call is being recorded; gets both sides of every frame. */
     @Volatile var recorder: CallRecorder? = null
@@ -64,8 +69,12 @@ class CallAudio {
             val inFmt = AudioFormat.Builder().setEncoding(AudioFormat.ENCODING_PCM_16BIT)
                 .setSampleRate(rate).setChannelMask(AudioFormat.CHANNEL_IN_MONO).build()
             val minRec = AudioRecord.getMinBufferSize(rate, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
+            // Microphone sources to try, the one that worked last time first. Some phones (recent
+            // Samsung with Galaxy AI call features) give other apps silence on the voice-call source.
+            val sources = (listOfNotNull(prefs?.micSource) + MicSources.ORDER).distinct()
+            var sourceAt = 0
             fun openMic(): AudioRecord {
-                val r = AudioRecord.Builder().setAudioSource(MediaRecorder.AudioSource.VOICE_COMMUNICATION)
+                val r = AudioRecord.Builder().setAudioSource(sources[sourceAt])
                     .setAudioFormat(inFmt).setBufferSizeInBytes(maxOf(minRec, n * 2 * 6)).build()
                 effects.forEach { runCatching { it.release() } }; effects.clear()
                 if (AcousticEchoCanceler.isAvailable()) AcousticEchoCanceler.create(r.audioSessionId)?.let { it.enabled = true; effects += it }
@@ -92,14 +101,22 @@ class CallAudio {
             var upPeak = 0; var downPeak = 0; var frames = 0
             val silenced = runCatching { rec?.activeRecordingConfiguration?.isClientSilenced }.getOrNull()
             AudioMeter.rate = rate
-            Log.i("audio: started ${rate}Hz, aec=${effects.size}, micSilenced=$silenced")
+            Log.i("audio: started ${rate}Hz, aec=${effects.size}, micSilenced=$silenced, source=${MicSources.name(sources[sourceAt])}")
             // Mic watchdog: Android may silence the recorder (no mic access yet) or the audio server
             // may drop it (route change). Then reopen it, up to 10 times a call, at most every 3 s.
-            var silentFrames = 0; var reopened = 0; var lastReopen = 0L
+            var silentFrames = 0; var reopened = 0; var lastReopen = 0L; var triesOnSource = 0
+            var heardFrames = 0; var saved = false; var warned = false
             fun reopen(why: String) {
-                if (reopened >= 10 || System.currentTimeMillis() - lastReopen < 3000) return
+                if (reopened >= 12 || System.currentTimeMillis() - lastReopen < 3000) return
                 reopened++; lastReopen = System.currentTimeMillis(); silentFrames = 0
-                Log.w("audio: reopening the microphone ($why)")
+                // Two silent tries on one source: move to the next. All silent: warn once.
+                val silence = why.startsWith("silenced") || why.startsWith("3 s")
+                if (silence && ++triesOnSource >= 2) {
+                    triesOnSource = 0
+                    if (sourceAt < sources.size - 1) sourceAt++
+                    else if (!warned) { warned = true; Log.w("audio: every microphone source is silent"); onMicBlocked() }
+                }
+                Log.w("audio: reopening the microphone ($why), source ${MicSources.name(sources[sourceAt])}")
                 LinkService.micLost()
                 LinkService.ensureMic()
                 runCatching { rec?.stop() }; rec?.release()
@@ -121,7 +138,18 @@ class CallAudio {
                 if (frames % 50 == 0 && mic != null &&
                     runCatching { mic.activeRecordingConfiguration?.isClientSilenced }.getOrNull() == true) reopen("silenced by Android")
                 // A real microphone is never exactly zero for 3 s; all-zero input means it's blocked.
-                if (!muted && buf.all { it.toInt() == 0 }) { if (++silentFrames >= 150) reopen("3 s of digital silence") } else silentFrames = 0
+                if (!muted && buf.all { it.toInt() == 0 }) { if (++silentFrames >= 150) reopen("3 s of digital silence") }
+                else {
+                    silentFrames = 0
+                    // 3 s of real sound on a source other than the saved one: start there next call.
+                    if (!saved && !muted && ++heardFrames >= 150) {
+                        saved = true
+                        if (prefs != null && prefs.micSource != sources[sourceAt]) {
+                            prefs.micSource = sources[sourceAt]
+                            Log.i("audio: microphone works with source ${MicSources.name(sources[sourceAt])}, saved")
+                        }
+                    }
+                }
                 val tr = translator
                 val up = if (muted) zero else tr?.uplink(buf) ?: buf
                 port.writeFrame(up.copyOf())
@@ -175,5 +203,44 @@ data class CallQuality(val at: Long, val seconds: Long, val gaps: Long, val late
             CallQuality(o.getLong("at"), o.getLong("s"), o.getLong("g"), o.getLong("l"), o.getLong("p"),
                 w?.let { WifiLink("", if (it[0] == "5 GHz") 5200 else if (it[0] == "6 GHz") 6000 else 2400, it[1].toInt(), it[2].toInt(), it[3].toInt()) })
         }.getOrNull()
+    }
+}
+
+/** Microphone sources SimBridge can record a call from, best first. */
+object MicSources {
+    val ORDER = listOf(MediaRecorder.AudioSource.VOICE_COMMUNICATION, MediaRecorder.AudioSource.MIC, MediaRecorder.AudioSource.VOICE_RECOGNITION)
+
+    fun name(s: Int) = when (s) {
+        MediaRecorder.AudioSource.VOICE_COMMUNICATION -> "voice-call"
+        MediaRecorder.AudioSource.MIC -> "mic"
+        MediaRecorder.AudioSource.VOICE_RECOGNITION -> "voice-recognition"
+        else -> s.toString()
+    }
+
+    /**
+     * Records [ms] from each source until one hears something; returns the source and its peak,
+     * or null when all are silent (microphone blocked). Call off the main thread.
+     */
+    @SuppressLint("MissingPermission")
+    fun test(ms: Int = 1500): Pair<Int, Int>? {
+        val rate = 16000
+        for (src in ORDER) {
+            val min = AudioRecord.getMinBufferSize(rate, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
+            val r = runCatching { AudioRecord(src, rate, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, maxOf(min, 6400)) }.getOrNull() ?: continue
+            var peak = 0
+            try {
+                r.startRecording()
+                val buf = ShortArray(320)
+                val end = System.currentTimeMillis() + ms
+                while (System.currentTimeMillis() < end) {
+                    val n = r.read(buf, 0, buf.size)
+                    if (n <= 0) break
+                    for (i in 0 until n) peak = maxOf(peak, abs(buf[i].toInt()))
+                }
+            } catch (_: Exception) {
+            } finally { runCatching { r.stop() }; r.release() }
+            if (peak > 0) return src to peak
+        }
+        return null
     }
 }

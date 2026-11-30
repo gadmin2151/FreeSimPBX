@@ -500,4 +500,12 @@
     <string name="testcall_title">مكالمة تجريبية</string>
     <string name="testcall_sub">سيتصل بك هاتف SIM خلال 10 ثوانٍ ويكرر صوتك. اقفل الهاتف للاختبار.</string>
     <string name="testcall_asked">الاتصال خلال 10 ثوانٍ. اقفل الهاتف الآن.</string>
+    <string name="mic_blocked_title">الطرف الآخر لا يسمعك</string>
+    <string name="mic_blocked_text">لم يُعطِ هاتفك SimBridge أي صوت من الميكروفون. أوقف ميزات المكالمات الخاصة بالهاتف (في سامسونج: الترجمة الفورية من Galaxy AI ومساعد المكالمات وتركيز الصوت) وتحقق من الخصوصية > الوصول إلى الميكروفون.</string>
+    <string name="chk_mic">الميكروفون</string>
+    <string name="chk_mic_sub">اختبر أن SimBridge يتلقى صوتًا من الميكروفون</string>
+    <string name="chk_mic_running">يستمع… قل شيئًا</string>
+    <string name="chk_mic_blocked">لا يوجد صوت من أي مصدر للميكروفون. تحقق من الخصوصية > الوصول إلى الميكروفون وميزات المكالمات في الهاتف.</string>
+    <string name="chk_mic_ok">يعمل (المصدر: %1$s)</string>
+    <string name="chk_mic_test">اختبار</string>
 </resources>

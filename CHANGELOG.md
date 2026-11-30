@@ -1,5 +1,18 @@
 # Changelog
 
+## SimBridge 2.9.2
+
+Update SimBridge on the main phone (the gateway only gets a new version number).
+
+- **Microphone on Samsung phones** (#9): some phones, such as recent Galaxy models with Galaxy AI
+  call features, give other apps silence on the voice-call microphone. When the microphone stays
+  silent, SimBridge now tries the plain microphone and then the voice-recognition source, keeps
+  echo cancelling on, and remembers the source that works for the next call.
+- **"The other side can't hear you" warning:** if every microphone source stays silent during a
+  call, a notification says what usually blocks it and opens the privacy settings.
+- **Microphone test** in *Check everything*: tap Test to check that SimBridge gets sound and from
+  which source.
+
 ## SimBridge 2.9.1
 
 Update both apps. Pairing is kept.
