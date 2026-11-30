@@ -26,6 +26,9 @@
     <uses-permission android:name="android.permission.CALL_PHONE" />
     <uses-permission android:name="android.permission.MANAGE_OWN_CALLS" />
     <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
+    <!-- In-app updates from GitHub releases (silent after the first one on Android 12+). -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <uses-permission android:name="android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION" />
     <uses-permission android:name="android.permission.READ_PHONE_STATE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
@@ -105,6 +108,7 @@
             android:turnScreenOn="true" />
 
         <receiver android:name=".RecordReceiver" android:exported="false" />
+        <receiver android:name=".UpdateReceiver" android:exported="false" />
         <receiver android:name=".OtpReceiver" android:exported="false" />
         <service android:name=".HotspotTile" android:exported="true" android:label="@string/hs_title" android:icon="@drawable/ic_link"
             android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">

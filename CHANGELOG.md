@@ -1,5 +1,21 @@
 # Changelog
 
+## SimBridge 2.9.3
+
+Update both apps by hand once more: from this version on, both update themselves.
+
+- **Updates install by themselves.** SimBridge downloads new releases from GitHub, checks them
+  against `SHA256SUMS.txt`, and installs them with Android's package installer, never during a
+  call. Android asks once to allow updates from SimBridge; after that they install silently.
+  Settings > App > Updates shows progress and has an *Install update* button.
+- **The SIM phone updates itself too.** SimBridge Gateway checks once a day and installs silently
+  through Shizuku (or with one tap the first time without it). The main phone shows the SIM
+  phone's version and an *Update SIM phone now* button.
+- **Hide from Recents** (#12): Settings > App keeps SimBridge off the Recents screen; the icon,
+  notifications and connection stay.
+- **Simplified Chinese** for both apps, thanks to @shayu123654 (#11). Its new strings and 37 older
+  ones (translation settings, display modes) are now translated into every language.
+
 ## SimBridge 2.9.2
 
 Update SimBridge on the main phone (the gateway only gets a new version number).

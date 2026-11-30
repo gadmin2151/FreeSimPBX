@@ -140,6 +140,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        Recents.apply(this)
         if (!LinkService.micReady) LinkService.start(this, fromUi = true)
         LinkApp.core(this).kick()
     }

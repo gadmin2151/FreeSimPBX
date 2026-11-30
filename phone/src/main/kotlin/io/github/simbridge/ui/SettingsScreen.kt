@@ -337,19 +337,59 @@ fun SettingsScreen(core: LinkCore, section: Int? = null, onSection: (Int?) -> Un
                     }
                 }
                 
+                var hideRecents by remember { mutableStateOf(core.prefs.hideFromRecents) }
+                Card(Icons.Filled.VisibilityOff, stringResource(R.string.recents_title), stringResource(R.string.recents_text), ok = true) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(stringResource(R.string.recents_switch), Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
+                        Switch(hideRecents, {
+                            hideRecents = it; core.prefs.hideFromRecents = it
+                            (ctx as? android.app.Activity)?.let(io.github.simbridge.Recents::apply)
+                        })
+                    }
+                }
+
+                val upState by io.github.simbridge.Updater.state.collectAsState()
+                var auto by remember { mutableStateOf(core.prefs.autoUpdate) }
+                val gw = core.control.status.collectAsState().value
+                val release = latest ?: io.github.simbridge.UpdateCheck.releaseVersion(ctx)
+                val gwOld = gw != null && gw.version.isNotBlank() && release != null &&
+                    io.github.sparkcyf.voicesipagent.voice.GitHubRelease.newer(release, gw.version)
                 Card(Icons.Filled.Refresh, stringResource(R.string.set_updates),
                     latest?.let { stringResource(R.string.set_update_available, it) } ?: stringResource(R.string.set_updates_text, io.github.simbridge.BuildConfig.VERSION_NAME),
-                    ok = latest == null) {
+                    ok = latest == null && !gwOld) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(stringResource(R.string.set_update_daily), Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
                         Switch(upd, { upd = it; core.prefs.updateCheck = it })
                     }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(stringResource(R.string.upd_auto), Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
+                        Switch(auto, { auto = it; core.prefs.autoUpdate = it })
+                    }
+                    when (upState.phase) {
+                        io.github.simbridge.Updater.Phase.DOWNLOADING -> {
+                            Text(stringResource(R.string.upd_downloading, upState.progress), style = MaterialTheme.typography.bodyMedium)
+                            androidx.compose.material3.LinearProgressIndicator({ upState.progress / 100f }, Modifier.fillMaxWidth())
+                        }
+                        io.github.simbridge.Updater.Phase.INSTALLING -> Text(stringResource(R.string.upd_installing), style = MaterialTheme.typography.bodyMedium)
+                        io.github.simbridge.Updater.Phase.NEEDS_TAP -> Text(stringResource(R.string.upd_tap_text), style = MaterialTheme.typography.bodyMedium)
+                        io.github.simbridge.Updater.Phase.FAILED -> Text(stringResource(R.string.upd_failed, upState.error.orEmpty()),
+                            style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
+                        else -> Unit
+                    }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         TextButton({ io.github.simbridge.UpdateCheck.maybeCheck(ctx, force = true) }) { Text(stringResource(R.string.set_check_now)) }
-                        if (latest != null) FilledTonalButton({
-                            runCatching { ctx.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW,
-                                android.net.Uri.parse(io.github.simbridge.UpdateCheck.RELEASES))) }
-                        }) { Text(stringResource(R.string.set_download)) }
+                        if (latest != null) FilledTonalButton({ io.github.simbridge.Updater.install(ctx, latest!!) },
+                            enabled = upState.phase != io.github.simbridge.Updater.Phase.DOWNLOADING && upState.phase != io.github.simbridge.Updater.Phase.INSTALLING
+                        ) { Text(stringResource(R.string.upd_install)) }
+                    }
+                    // The SIM phone updates itself too; this asks it to do it now.
+                    if (gw != null && gw.version.isNotBlank()) {
+                        Text(stringResource(if (gwOld) R.string.upd_gw_old else R.string.upd_gw_ok, gw.version, release ?: gw.version),
+                            style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        var asked by remember { mutableStateOf(false) }
+                        if (gwOld) FilledTonalButton({ asked = core.control.updateGateway() }, enabled = !asked) {
+                            Text(stringResource(if (asked) R.string.upd_gw_asked else R.string.upd_gw_now))
+                        }
                     }
                 }
             }

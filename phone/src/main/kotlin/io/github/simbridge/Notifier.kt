@@ -305,6 +305,7 @@ class Notifier(private val context: Context, private val core: LinkCore) {
         const val ID_CALL = 4
         const val ID_RING = 41
         const val ID_MIC_BLOCKED = 42
+        const val ID_UPDATE = 43
 
         val AVATAR_COLORS = intArrayOf(0xFF1A73E8.toInt(), 0xFFD93025.toInt(), 0xFF188038.toInt(), 0xFFE37400.toInt(),
             0xFF9334E6.toInt(), 0xFF007B83.toInt(), 0xFFC5221F.toInt(), 0xFF1967D2.toInt())

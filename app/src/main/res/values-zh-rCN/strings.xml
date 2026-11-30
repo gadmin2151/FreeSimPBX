@@ -153,4 +153,7 @@
     <string name="runtime_prepare_failed">"无法准备切换电话应用：%1$s。请在系统的「默认应用」中设置。"</string>
     <string name="runtime_change_failed">"切换电话应用失败：%1$s。请在系统的「默认应用」中设置。"</string>
     <string name="runtime_change_while_off">"网关已关闭。请在通话结束后到系统设置中选择电话应用。"</string>
+    <string name="update_channel">应用更新</string>
+    <string name="update_tap_title">点按以更新 SimBridge Gateway</string>
+    <string name="update_tap_text">Android 会询问一次是否允许 SimBridge 安装更新，之后将自动安装。</string>
 </resources>
