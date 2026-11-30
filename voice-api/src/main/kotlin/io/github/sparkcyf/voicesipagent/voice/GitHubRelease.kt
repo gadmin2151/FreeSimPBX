@@ -69,8 +69,8 @@ object GitHubRelease {
         val url = release.assets[name] ?: error("$name is not in release ${release.version}")
         val sumsUrl = release.assets["SHA256SUMS.txt"] ?: error("release has no SHA256SUMS.txt")
         val sums = open(sumsUrl).inputStream.use { it.readBytes().toString(Charsets.UTF_8) }
-        val want = sums.lineSequence().map { it.trim().split(Regex("\\s+")) }
-            .firstOrNull { it.size >= 2 && it.last().trimStart('*') == name }?.first()?.lowercase()
+        // "<64 hex>  <name>" anywhere, so a file without line breaks still works.
+        val want = Regex("([0-9a-fA-F]{64})\\s+\\*?" + Regex.escape(name) + "(?=\\s|\$|[0-9a-fA-F]{64})").find(sums)?.groupValues?.get(1)?.lowercase()
             ?: error("$name has no checksum")
         download(url, to, onProgress)
         val got = sha256(to)
