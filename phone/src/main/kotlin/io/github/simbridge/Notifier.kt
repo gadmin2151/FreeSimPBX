@@ -204,7 +204,7 @@ class Notifier(private val context: Context, private val core: LinkCore) {
     fun cancelInCall() = nm.cancel(ID_CALL)
 
     /** During a call every microphone source stayed silent: say what usually blocks it. */
-    fun micBlocked() {
+    fun micSilent() {
         val n = Notification.Builder(context, CH_ALERTS)
             .setSmallIcon(R.drawable.ic_link)
             .setContentTitle(context.getString(R.string.mic_blocked_title))

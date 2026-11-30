@@ -73,7 +73,7 @@ class GatewayConnectionService : ConnectionService() {
 }
 
 class GatewayConnection(private val core: LinkCore, private val leg: CallLeg, private val incoming: Boolean) : Connection() {
-    private val audio = CallAudio(core.prefs) { core.notifier.micBlocked() }
+    private val audio = CallAudio(core.prefs) { core.notifier.micSilent() }
     private var boosted = false
     private var ringback: ToneGenerator? = null
     @Volatile private var done = false
