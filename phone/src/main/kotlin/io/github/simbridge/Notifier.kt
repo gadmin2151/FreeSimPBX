@@ -203,6 +203,20 @@ class Notifier(private val context: Context, private val core: LinkCore) {
 
     fun cancelInCall() = nm.cancel(ID_CALL)
 
+    /** During a call every microphone source stayed silent: say what usually blocks it. */
+    fun micBlocked() {
+        val n = Notification.Builder(context, CH_ALERTS)
+            .setSmallIcon(R.drawable.ic_link)
+            .setContentTitle(context.getString(R.string.mic_blocked_title))
+            .setStyle(Notification.BigTextStyle().bigText(context.getString(R.string.mic_blocked_text)))
+            .setContentText(context.getString(R.string.mic_blocked_text))
+            .setContentIntent(PendingIntent.getActivity(context, 16, Intent(android.provider.Settings.ACTION_PRIVACY_SETTINGS)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), PendingIntent.FLAG_IMMUTABLE))
+            .setAutoCancel(true)
+            .build()
+        runCatching { nm.notify(ID_MIC_BLOCKED, n) }
+    }
+
     /** Tablets: a ringing call with Answer / Decline that opens SimBridge's call screen full screen. */
     fun incomingCall(who: String) {
         val name = core.contacts.lookup(who)?.name ?: who.ifBlank { context.getString(R.string.call_unknown) }
@@ -289,6 +303,7 @@ class Notifier(private val context: Context, private val core: LinkCore) {
         const val ID_MIC = 3
         const val ID_CALL = 4
         const val ID_RING = 41
+        const val ID_MIC_BLOCKED = 42
 
         val AVATAR_COLORS = intArrayOf(0xFF1A73E8.toInt(), 0xFFD93025.toInt(), 0xFF188038.toInt(), 0xFFE37400.toInt(),
             0xFF9334E6.toInt(), 0xFF007B83.toInt(), 0xFFC5221F.toInt(), 0xFF1967D2.toInt())

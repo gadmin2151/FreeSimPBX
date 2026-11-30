@@ -1,5 +1,7 @@
 package io.github.simbridge.ui
 
+import androidx.compose.runtime.mutableStateOf
+import kotlinx.coroutines.launch
 import android.app.TimePickerDialog
 import android.content.Intent
 import android.os.PowerManager
@@ -51,6 +53,10 @@ private fun linkText(w: WifiLink) = "${w.band} · ↓${w.rx} ↑${w.tx} Mb/s · 
 fun LinkHealth(core: LinkCore, s: GatewayStatus?) {
     val ctx = LocalContext.current
     var tick by remember { mutableIntStateOf(0) }
+    // Microphone test: null = not run, "" = running, else the result line.
+    var mic by remember { mutableStateOf<Pair<Boolean, String>?>(null) }
+    var micRunning by remember { mutableStateOf(false) }
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
     LaunchedEffect(Unit) { while (true) { delay(5000); tick++ } }
     val mine = remember(tick) { WifiLink.local(ctx) }
     val theirs = s?.wifi
@@ -94,6 +100,8 @@ private data class Check(
     val ok: Boolean?, val title: String, val detail: String, val fix: (() -> Unit)? = null, val fixLabel: String? = null,
     /** The detail only says how to fix it, so it is hidden once the check passes. */
     val fixText: Boolean = fixLabel != null,
+    /** Show the button even when the check passed (a test that can be run again). */
+    val always: Boolean = false,
 )
 
 /** "What's wrong?": every check that matters, each with what to do about it. */
@@ -103,7 +111,7 @@ fun DiagnosticsPage(core: LinkCore, s: GatewayStatus?, online: Boolean, onTool: 
     val link by core.status.collectAsState()
     var tick by remember { mutableIntStateOf(0) }
     LaunchedEffect(Unit) { core.control.refresh(); while (true) { delay(2000); tick++ } }
-    val checks = remember(tick, s, link) {
+    val checks = remember(tick, s, link, mic, micRunning) {
         fun open(i: Intent) = { runCatching { ctx.startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }; Unit }
         val mine = WifiLink.local(ctx)
         val perm = { p: String -> ctx.checkSelfPermission(p) == android.content.pm.PackageManager.PERMISSION_GRANTED }
@@ -121,6 +129,19 @@ fun DiagnosticsPage(core: LinkCore, s: GatewayStatus?, online: Boolean, onTool: 
             Check(ctx.getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(ctx.packageName), ctx.getString(R.string.chk_battery),
                 ctx.getString(R.string.chk_battery_fix),
                 open(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, android.net.Uri.parse("package:" + ctx.packageName))), ctx.getString(R.string.chk_allow)),
+            Check(if (micRunning) null else mic?.first, ctx.getString(R.string.chk_mic),
+                if (micRunning) ctx.getString(R.string.chk_mic_running) else mic?.second ?: ctx.getString(R.string.chk_mic_sub),
+                fix = {
+                    if (!micRunning && perm(android.Manifest.permission.RECORD_AUDIO)) {
+                        micRunning = true
+                        scope.launch(kotlinx.coroutines.Dispatchers.IO) {
+                            val r = io.github.simbridge.MicSources.test()
+                            mic = if (r == null) false to ctx.getString(R.string.chk_mic_blocked)
+                                else true to ctx.getString(R.string.chk_mic_ok, io.github.simbridge.MicSources.name(r.first))
+                            micRunning = false
+                        }
+                    }
+                }, fixLabel = ctx.getString(R.string.chk_mic_test), fixText = false, always = true),
             Check(perm(android.Manifest.permission.RECORD_AUDIO) && perm(android.Manifest.permission.POST_NOTIFICATIONS), ctx.getString(R.string.chk_perms),
                 ctx.getString(R.string.chk_perms_fix),
                 open(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, android.net.Uri.parse("package:" + ctx.packageName))), ctx.getString(R.string.chk_open)),
@@ -154,7 +175,7 @@ fun DiagnosticsPage(core: LinkCore, s: GatewayStatus?, online: Boolean, onTool: 
                 c.title, c.detail.takeUnless { c.ok == true && c.fixText },
                 when (c.ok) { true -> Status.ok(); false -> Status.bad(); null -> Status.warn() },
                 opens = false,
-                trailing = if (c.ok == false && c.fix != null) ({ TextButton(c.fix) { Text(c.fixLabel ?: "") } }) else null,
+                trailing = if ((c.ok == false || c.always) && c.fix != null) ({ TextButton(c.fix) { Text(c.fixLabel ?: "") } }) else null,
             )
         }
     })

@@ -541,4 +541,12 @@
     <string name="testcall_title">Test call</string>
     <string name="testcall_sub">The SIM phone calls you in 10 s and repeats your voice. Lock the phone to test.</string>
     <string name="testcall_asked">Calling in 10 s. Lock the phone now.</string>
+    <string name="mic_blocked_title">The other side can\'t hear you</string>
+    <string name="mic_blocked_text">Your phone gave SimBridge no sound from the microphone. Turn off the phone\'s own call features (on Samsung: Galaxy AI Live translate, Call assist, Voice focus) and check Privacy > Microphone access.</string>
+    <string name="chk_mic">Microphone</string>
+    <string name="chk_mic_sub">Test that SimBridge gets sound from the microphone</string>
+    <string name="chk_mic_running">Listening… say something</string>
+    <string name="chk_mic_blocked">No sound from any microphone source. Check Privacy > Microphone access and the phone\'s own call features.</string>
+    <string name="chk_mic_ok">Works (source: %1$s)</string>
+    <string name="chk_mic_test">Test</string>
 </resources>

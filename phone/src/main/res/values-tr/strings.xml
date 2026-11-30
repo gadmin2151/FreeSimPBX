@@ -540,4 +540,12 @@
     <string name="testcall_title">Test araması</string>
     <string name="testcall_sub">SIM telefon 10 sn içinde sizi arar ve sesinizi tekrarlar. Test için telefonu kilitleyin.</string>
     <string name="testcall_asked">10 sn içinde aranacaksınız. Telefonu şimdi kilitleyin.</string>
+    <string name="mic_blocked_title">Karşı taraf sizi duyamıyor</string>
+    <string name="mic_blocked_text">Telefonunuz SimBridge\'e mikrofondan ses vermedi. Telefonun kendi arama özelliklerini kapatın (Samsung\'da: Galaxy AI Canlı çeviri, Arama asistanı, Ses odağı) ve Gizlilik > Mikrofon erişimi ayarını kontrol edin.</string>
+    <string name="chk_mic">Mikrofon</string>
+    <string name="chk_mic_sub">SimBridge\'in mikrofondan ses aldığını test edin</string>
+    <string name="chk_mic_running">Dinleniyor… bir şey söyleyin</string>
+    <string name="chk_mic_blocked">Hiçbir mikrofon kaynağından ses yok. Gizlilik > Mikrofon erişimini ve telefonun kendi arama özelliklerini kontrol edin.</string>
+    <string name="chk_mic_ok">Çalışıyor (kaynak: %1$s)</string>
+    <string name="chk_mic_test">Test et</string>
 </resources>

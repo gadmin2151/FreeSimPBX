@@ -75,6 +75,11 @@ class Prefs(context: Context) {
         get() = p.getBoolean("full_screen_calls", true)
         set(v) = p.edit().putBoolean("full_screen_calls", v).apply()
 
+    /** The microphone source that last worked in a call (null = not known yet). */
+    var micSource: Int?
+        get() = p.getInt("mic_source", -1).takeIf { it >= 0 }
+        set(v) = p.edit().putInt("mic_source", v ?: -1).apply()
+
     /** Keep a transcript of every translated call (Calls > Call transcripts). */
     var saveTranscripts: Boolean
         get() = p.getBoolean("save_transcripts", true)

@@ -500,4 +500,12 @@
     <string name="testcall_title">تماس آزمایشی</string>
     <string name="testcall_sub">گوشی سیم‌کارت تا ۱۰ ثانیه دیگر با شما تماس می‌گیرد و صدایتان را تکرار می‌کند. برای آزمایش گوشی را قفل کنید.</string>
     <string name="testcall_asked">تا ۱۰ ثانیه دیگر تماس گرفته می‌شود. همین حالا گوشی را قفل کنید.</string>
+    <string name="mic_blocked_title">طرف مقابل صدای شما را نمی‌شنود</string>
+    <string name="mic_blocked_text">گوشی شما هیچ صدایی از میکروفون به SimBridge نداد. قابلیت‌های تماس خود گوشی را خاموش کنید (در سامسونگ: ترجمه زنده Galaxy AI، دستیار تماس، تمرکز صدا) و حریم خصوصی > دسترسی به میکروفون را بررسی کنید.</string>
+    <string name="chk_mic">میکروفون</string>
+    <string name="chk_mic_sub">بررسی کنید SimBridge صدای میکروفون را دریافت می‌کند</string>
+    <string name="chk_mic_running">در حال گوش دادن… چیزی بگویید</string>
+    <string name="chk_mic_blocked">هیچ منبع میکروفونی صدا نمی‌دهد. حریم خصوصی > دسترسی به میکروفون و قابلیت‌های تماس گوشی را بررسی کنید.</string>
+    <string name="chk_mic_ok">کار می‌کند (منبع: %1$s)</string>
+    <string name="chk_mic_test">آزمایش</string>
 </resources>

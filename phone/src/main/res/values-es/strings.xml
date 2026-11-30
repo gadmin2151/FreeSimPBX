@@ -500,4 +500,12 @@
     <string name="testcall_title">Llamada de prueba</string>
     <string name="testcall_sub">El teléfono SIM te llama en 10 s y repite tu voz. Bloquea el teléfono para probar.</string>
     <string name="testcall_asked">Llamando en 10 s. Bloquea el teléfono ahora.</string>
+    <string name="mic_blocked_title">La otra persona no te oye</string>
+    <string name="mic_blocked_text">Tu teléfono no le dio sonido del micrófono a SimBridge. Desactiva las funciones de llamada del propio teléfono (en Samsung: Galaxy AI Traducción en directo, Asistente de llamadas, Enfoque de voz) y revisa Privacidad > Acceso al micrófono.</string>
+    <string name="chk_mic">Micrófono</string>
+    <string name="chk_mic_sub">Comprueba que SimBridge recibe sonido del micrófono</string>
+    <string name="chk_mic_running">Escuchando… di algo</string>
+    <string name="chk_mic_blocked">Ninguna fuente de micrófono da sonido. Revisa Privacidad > Acceso al micrófono y las funciones de llamada del teléfono.</string>
+    <string name="chk_mic_ok">Funciona (fuente: %1$s)</string>
+    <string name="chk_mic_test">Probar</string>
 </resources>
