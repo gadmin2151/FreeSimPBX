@@ -433,7 +433,7 @@
     <string name="night_data">إيقاف بيانات الجوال</string>
     <string name="night_saver">تشغيل توفير البطارية</string>
     <string name="limit_title">حد البيانات الشهري</string>
-    <string name="limit_sub">رسالة عند 80 % و100 % من هذه الكمية.</string>
+    <string name="limit_sub" formatted="false">رسالة عند 80 % و100 % من هذه الكمية.</string>
     <string name="smart_title">نقطة اتصال ذكية</string>
     <string name="smart_on">نقطة الاتصال عند الحاجة فقط</string>
     <string name="smart_sub">تتوقف عندما يتشارك الهاتفان Wi-Fi ولا يستخدمها أحد؛ وتعود عند غياب Wi-Fi.</string>

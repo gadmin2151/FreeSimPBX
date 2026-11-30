@@ -145,7 +145,7 @@ class GatewayRuntime private constructor(context: Context) {
     val control by lazy { GatewayControl(app, this) }
 
     // ---- companion features: status alerts, power profile, battery
-    val alerts = GatewayAlerts { text -> (sip as? SipUserAgent)?.sendMessage("gateway", text, "SimBridge Gateway") == true }
+    val alerts = GatewayAlerts { text -> (sip as? SipUserAgent)?.sendMessage("gateway", text, app.getString(R.string.app_name)) == true }
     private val powerPrefs = app.getSharedPreferences("companion_power", Context.MODE_PRIVATE)
     private val _companionPower = MutableStateFlow(powerPrefs.getBoolean("on", false))
     val companionPower: StateFlow<Boolean> = _companionPower
@@ -337,7 +337,7 @@ class GatewayRuntime private constructor(context: Context) {
             return@execute
         }
         setupPending = false
-        val svc = shizuku.service ?: return@execute updatePrivileged(null, "Shizuku not connected")
+        val svc = shizuku.service ?: return@execute updatePrivileged(null, app.getString(R.string.runtime_shizuku_not_connected))
         try {
             refreshRoleState()
             val b = svc.setupCallAccess(app.packageName, _health.value.takeover, _health.value.effectiveCallAccess)
@@ -441,18 +441,18 @@ class GatewayRuntime private constructor(context: Context) {
             else -> p?.get(HealthKeys.DIRECT_AUDIO) == true || p?.get(HealthKeys.REDIRECT_AUDIO) == true
         }
         val detail = when {
-            h.dialerChangeRunning -> "Changing the default dialer"
-            h.takeoverOnPending -> "Enabling gateway after current calls end"
-            h.takeoverOffPending -> "Turning gateway off after current calls end"
+            h.dialerChangeRunning -> app.getString(R.string.runtime_changing_dialer)
+            h.takeoverOnPending -> app.getString(R.string.runtime_enabling)
+            h.takeoverOffPending -> app.getString(R.string.runtime_disabling)
             h.dialerChangePending -> if (h.dialerChangeAcquire)
-                "Waiting to become the default dialer" else "Waiting to restore the previous dialer"
-            !h.takeover -> if (h.holdsDialer) "Gateway off; this app still holds the dialer role" else "Gateway off"
-            !gatewayEnabled -> "Gateway service not running"
+                app.getString(R.string.runtime_wait_default) else app.getString(R.string.runtime_wait_restore)
+            !h.takeover -> if (h.holdsDialer) app.getString(R.string.runtime_off_default) else app.getString(R.string.runtime_off)
+            !gatewayEnabled -> app.getString(R.string.runtime_not_running)
             !access -> requirements.problem!!
-            h.shizuku != ShizukuConnector.State.CONNECTED -> "Shizuku not connected"
-            !audio -> "Selected call audio unavailable: ${h.privilegedDetail}"
-            !h.loopbackTest && !h.sip.ready -> "SIP unavailable: ${h.sip.detail}"
-            else -> "Gateway ready"
+            h.shizuku != ShizukuConnector.State.CONNECTED -> app.getString(R.string.runtime_shizuku_not_connected)
+            !audio -> app.getString(R.string.runtime_audio_unavailable, h.privilegedDetail)
+            !h.loopbackTest && !h.sip.ready -> app.getString(R.string.runtime_sip_unavailable, h.sip.detail)
+            else -> app.getString(R.string.runtime_ready)
         }
         val ready = !h.dialerChangeRunning && gatewayEnabled && access && audio && h.shizuku == ShizukuConnector.State.CONNECTED &&
             (h.loopbackTest || h.sip.ready)
@@ -499,7 +499,7 @@ class GatewayRuntime private constructor(context: Context) {
             prepared.result?.let(::finishDialerChange)
         } catch (e: Exception) {
             finishDialerChange(DialerRoleResult(DialerRoleResult.FAILED,
-                "Could not prepare the dialer change: ${e.message}. Use system default-app settings."))
+                app.getString(R.string.runtime_prepare_failed, e.message)))
         }
     }
 
@@ -517,7 +517,7 @@ class GatewayRuntime private constructor(context: Context) {
         dialerRetry = null
         if (change.acquire && (!_health.value.takeover || shizuku.service == null)) {
             _health.update { it.copy(dialerChangePending = true) }
-            _dialerMessage.value = "Waiting for Shizuku. You can cancel the dialer change."
+            _dialerMessage.value = app.getString(R.string.runtime_wait_shizuku)
             updateReadiness()
             return
         }
@@ -528,7 +528,7 @@ class GatewayRuntime private constructor(context: Context) {
             updateReadiness()
             dialerHandoff.execute(change)
         } catch (e: Exception) {
-            DialerRoleResult(DialerRoleResult.FAILED, "Dialer change failed: ${e.message}. Use system default-app settings.")
+            DialerRoleResult(DialerRoleResult.FAILED, app.getString(R.string.runtime_change_failed, e.message))
         } finally {
             _health.update { it.copy(dialerChangeRunning = false) }
         }
@@ -539,11 +539,11 @@ class GatewayRuntime private constructor(context: Context) {
     private fun deferDialerChange() {
         if (!_health.value.takeover) {
             finishDialerChange(DialerRoleResult(DialerRoleResult.FAILED,
-                "Gateway off. Choose your phone app in system Settings after current calls end."))
+                app.getString(R.string.runtime_change_while_off)))
             return
         }
         _health.update { it.copy(dialerChangePending = true) }
-        _dialerMessage.value = "Waiting for current calls to end. You can cancel the dialer change."
+        _dialerMessage.value = app.getString(R.string.runtime_wait_calls)
         // Before acquisition our InCallService may not see the other dialer's calls. The helper
         // queries Telecom, including self-managed calls, on each retry and before each command.
         dialerRetry = worker.schedule({ dialerRetry = null; attemptDialerChange() }, 1, TimeUnit.SECONDS)
@@ -552,7 +552,7 @@ class GatewayRuntime private constructor(context: Context) {
     fun cancelDialerChange() = worker.execute {
         val wasPending = pendingDialerChange != null
         clearDialerChange()
-        if (wasPending) _dialerMessage.value = "Dialer change cancelled."
+        if (wasPending) _dialerMessage.value = app.getString(R.string.runtime_change_cancelled)
     }
 
     /** Public role-dialog fallback still saves a return destination before Android can kill us. */

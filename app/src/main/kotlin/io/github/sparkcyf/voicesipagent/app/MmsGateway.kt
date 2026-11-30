@@ -206,7 +206,7 @@ class RespondViaMessageService : Service() {
 class GatewaySmsActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        android.widget.Toast.makeText(this, "Write texts in SimBridge on your main phone", android.widget.Toast.LENGTH_LONG).show()
+        android.widget.Toast.makeText(this, getString(R.string.notification_write_on_main), android.widget.Toast.LENGTH_LONG).show()
         finish()
     }
 }

@@ -18,9 +18,9 @@ abstract class DialerRoleActivity : ComponentActivity() {
     private val roleRequest = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         val held = getSystemService(RoleManager::class.java).isRoleHeld(RoleManager.ROLE_DIALER)
         message(when {
-            held -> "This app is now the default dialer."
-            result.resultCode == RESULT_OK -> "Android did not select this app as default dialer. Use system default-app settings."
-            else -> "Default dialer selection was cancelled or declined."
+            held -> getString(R.string.role_default_now)
+            result.resultCode == RESULT_OK -> getString(R.string.role_not_selected)
+            else -> getString(R.string.role_cancelled)
         })
         GatewayRuntime.get(this).refreshCallAccess()
     }
@@ -43,7 +43,7 @@ abstract class DialerRoleActivity : ComponentActivity() {
         afterUnlock {
             val role = getSystemService(RoleManager::class.java)
             when {
-                !role.isRoleAvailable(RoleManager.ROLE_DIALER) -> message("Default dialer selection is unavailable on this device.")
+                !role.isRoleAvailable(RoleManager.ROLE_DIALER) -> message(getString(R.string.role_unavailable))
                 role.isRoleHeld(RoleManager.ROLE_DIALER) -> GatewayRuntime.get(this).refreshCallAccess()
                 GatewayRuntime.get(this).settings.takeover && GatewayRuntime.get(this).shizuku.service != null ->
                     GatewayRuntime.get(this).changeDefaultDialer(true)
@@ -51,7 +51,7 @@ abstract class DialerRoleActivity : ComponentActivity() {
                     val rt = GatewayRuntime.get(this)
                     rt.cancelDialerChange()
                     if (rt.rememberDialerForSystemRequest()) runCatching { roleRequest.launch(role.createRequestRoleIntent(RoleManager.ROLE_DIALER)) }
-                        .onFailure { message("Could not open default dialer selection. Use system default-app settings.") }
+                        .onFailure { message(getString(R.string.role_open_failed)) }
                 }
             }
         }
@@ -68,7 +68,7 @@ abstract class DialerRoleActivity : ComponentActivity() {
         GatewayRuntime.get(this).cancelDialerChange()
         val opened = runCatching { startActivity(Intent(Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS)) }.isSuccess
         if (!opened && runCatching { startActivity(Intent(Settings.ACTION_SETTINGS)) }.isFailure) {
-            message("Open system Settings, then Default apps, and select your usual phone app.")
+            message(getString(R.string.role_restore_in_settings))
         }
     }
 
@@ -81,8 +81,8 @@ abstract class DialerRoleActivity : ComponentActivity() {
         if (!keyguard.isKeyguardLocked) { action(); return }
         keyguard.requestDismissKeyguard(this, object : KeyguardManager.KeyguardDismissCallback() {
             override fun onDismissSucceeded() = action()
-            override fun onDismissCancelled() { message("Unlock the phone to continue.") }
-            override fun onDismissError() { message("Unlock the phone to continue.") }
+            override fun onDismissCancelled() { message(getString(R.string.role_unlock)) }
+            override fun onDismissError() { message(getString(R.string.role_unlock)) }
         })
     }
 
