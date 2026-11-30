@@ -3,6 +3,7 @@ package io.github.simbridge
 import android.content.Context
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
+import android.text.TextUtils
 import io.github.sparkcyf.voicesipagent.sip.TlsPinning
 import org.json.JSONArray
 import org.json.JSONObject
@@ -129,11 +130,11 @@ class TextsWebServer(private val ctx: Context, private val core: LinkCore) {
                 Log.i("web: a browser logged in")
             } else {
                 fails[ip] = (n + 1) to if (n + 1 >= 5) System.currentTimeMillis() + 600_000 else 0L
-                reply(out, 401, "text/plain", "Wrong code".toByteArray())
+                reply(out, 401, "text/plain; charset=utf-8", ctx.getString(R.string.web_wrong_code).toByteArray())
             }
             return
         }
-        if (r.path == "/" || r.path == "/index.html") { reply(out, 200, "text/html; charset=utf-8", PAGE.toByteArray()); return }
+        if (r.path == "/" || r.path == "/index.html") { reply(out, 200, "text/html; charset=utf-8", page().toByteArray()); return }
         if (!session(r)) { reply(out, 401, "application/json", "{\"login\":true}".toByteArray()); return }
         // CSRF: state-changing calls must come from our own page (custom header can't be sent cross-site).
         if (r.method == "POST" && r.headers["x-simbridge"] != "1") { reply(out, 400, "text/plain", ByteArray(0)); return }
@@ -142,7 +143,7 @@ class TextsWebServer(private val ctx: Context, private val core: LinkCore) {
                 core.store.conversations().forEach { c ->
                     put(JSONObject().put("key", c.key).put("address", c.address)
                         .put("name", core.contacts.lookup(c.address)?.name ?: c.address)
-                        .put("last", c.last.body.ifBlank { if (c.last.att.isNotBlank()) "📷 Photo" else "" })
+                        .put("last", c.last.body.ifBlank { if (c.last.att.isNotBlank()) ctx.getString(R.string.web_photo) else "" })
                         .put("time", c.last.time).put("unread", c.unread))
                 }
             })
@@ -206,13 +207,22 @@ class TextsWebServer(private val ctx: Context, private val core: LinkCore) {
         }))
     }
 
+    private fun page(): String = PAGE
+        .replace("{{LANG}}", TextUtils.htmlEncode(ctx.resources.configuration.locales[0].toLanguageTag()))
+        .replace("{{TITLE}}", TextUtils.htmlEncode(ctx.getString(R.string.web_texts_title)))
+        .replace("{{LOGIN_HELP}}", TextUtils.htmlEncode(ctx.getString(R.string.web_login_help)))
+        .replace("{{LOGIN}}", TextUtils.htmlEncode(ctx.getString(R.string.web_log_in)))
+        .replace("{{TEXT}}", TextUtils.htmlEncode(ctx.getString(R.string.text_hint)))
+        .replace("{{SEND}}", TextUtils.htmlEncode(ctx.getString(R.string.send)))
+        .replace("{{NOT_SENT}}", TextUtils.htmlEncode(ctx.getString(R.string.details_failed)))
+
     companion object {
         const val PORT = 8090
         private const val ALIAS = "simbridge-web"
 
         /** One small page: login, conversation list, chat. Polls every 3 s. */
-        private val PAGE = """<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>SimBridge texts</title><style>
+        private val PAGE = """<!doctype html><html lang="{{LANG}}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>{{TITLE}}</title><style>
 :root{color-scheme:light dark;--p:#1a73e8;--bg:#fff;--fg:#1f1f1f;--mut:#5f6368;--bub:#e9eef6;--line:#e0e0e0}
 @media(prefers-color-scheme:dark){:root{--bg:#131314;--fg:#e3e3e3;--mut:#9aa0a6;--bub:#2a2f36;--line:#333}}
 *{box-sizing:border-box}body{margin:0;font:15px system-ui,sans-serif;background:var(--bg);color:var(--fg);height:100vh;display:flex}
@@ -226,9 +236,9 @@ class TextsWebServer(private val ctx: Context, private val core: LinkCore) {
 input,textarea{flex:1;font:inherit;padding:10px 14px;border-radius:24px;border:1px solid var(--line);background:var(--bg);color:var(--fg)}
 button{font:inherit;border:0;border-radius:24px;padding:10px 18px;background:var(--p);color:#fff;cursor:pointer}
 #login{margin:auto;text-align:center}#login input{width:200px;text-align:center;letter-spacing:4px;font-size:22px}
-</style></head><body><div id="login" hidden><h2>SimBridge texts</h2><p>Type the code shown in SimBridge → Settings → Texts on your computer.</p>
-<form id="lf"><input id="code" inputmode="numeric" maxlength="6" autofocus><button>Log in</button></form><p id="err"></p></div>
-<div id="side" hidden></div><div id="main" hidden><div id="msgs"></div><form id="sf"><textarea id="txt" rows="1" placeholder="Text message"></textarea><button>Send</button></form></div>
+</style></head><body data-not-sent="{{NOT_SENT}}"><div id="login" hidden><h2>{{TITLE}}</h2><p>{{LOGIN_HELP}}</p>
+<form id="lf"><input id="code" inputmode="numeric" maxlength="6" autofocus><button>{{LOGIN}}</button></form><p id="err"></p></div>
+<div id="side" hidden></div><div id="main" hidden><div id="msgs"></div><form id="sf"><textarea id="txt" rows="1" placeholder="{{TEXT}}"></textarea><button>{{SEND}}</button></form></div>
 <script>
 let cur=null,addr=null;const H={'x-simbridge':'1','content-type':'application/json'};
 const esc=s=>s.replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
@@ -237,7 +247,7 @@ function show(ok){login.hidden=ok;side.hidden=!ok;main.hidden=!ok}
 async function convs(){const l=await api('/api/convs');show(true);side.innerHTML=l.map(c=>'<div class="c'+(c.key==cur?' on':'')+'" data-k="'+esc(c.key)+'" data-a="'+esc(c.address)+'"><b>'+esc(c.name)+(c.unread?' ('+c.unread+')':'')+'</b><span>'+esc(c.last)+'</span></div>').join('');
  side.querySelectorAll('.c').forEach(e=>e.onclick=()=>{cur=e.dataset.k;addr=e.dataset.a;thread(true);fetch('/api/read?key='+encodeURIComponent(cur),{method:'POST',headers:H})})}
 async function thread(scroll){if(!cur)return;const l=await api('/api/thread?key='+encodeURIComponent(cur));
- msgs.innerHTML=l.map(m=>'<div class="m'+(m.out?' o':'')+'">'+m.files.filter(f=>f.type.startsWith('image/')).map(f=>'<img src="/api/file?f='+encodeURIComponent(f.f)+'">').join('')+esc(m.body)+'</div>'+(m.out&&m.status==3?'<div class="t">Not sent</div>':'')).join('');
+ msgs.innerHTML=l.map(m=>'<div class="m'+(m.out?' o':'')+'">'+m.files.filter(f=>f.type.startsWith('image/')).map(f=>'<img src="/api/file?f='+encodeURIComponent(f.f)+'">').join('')+esc(m.body)+'</div>'+(m.out&&m.status==3?'<div class="t">'+esc(document.body.dataset.notSent)+'</div>':'')).join('');
  if(scroll)msgs.scrollTop=msgs.scrollHeight}
 lf.onsubmit=async e=>{e.preventDefault();const r=await fetch('/login',{method:'POST',headers:H,body:JSON.stringify({code:code.value})});if(r.ok){convs()}else err.textContent=await r.text()}
 sf.onsubmit=async e=>{e.preventDefault();const t=txt.value.trim();if(!t||!addr)return;txt.value='';await api('/api/send',{method:'POST',headers:H,body:JSON.stringify({address:addr,text:t})});thread(true)}

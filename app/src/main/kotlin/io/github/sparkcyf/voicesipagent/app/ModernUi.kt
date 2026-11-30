@@ -1,5 +1,6 @@
 package io.github.sparkcyf.voicesipagent.app
 
+import androidx.compose.ui.res.stringResource
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -114,6 +115,7 @@ import java.net.NetworkInterface
 private val Good = Color(0xFF1E8E3E)
 private val Bad = Color(0xFFD93025)
 private val Warn = Color(0xFFF29900)
+private const val UnknownLanAddress = "this phone's IP"
 
 @Composable
 fun GatewayTheme(content: @Composable () -> Unit) {
@@ -129,14 +131,14 @@ fun GatewayTheme(content: @Composable () -> Unit) {
 }
 
 /** IPv4 addresses the main phone can register to, labelled by interface type. */
-private fun localAddresses(): List<Pair<String, String>> = runCatching {
+private fun localAddresses(): List<Pair<Int, String>> = runCatching {
     NetworkInterface.getNetworkInterfaces().toList().filter { it.isUp && !it.isLoopback }.flatMap { nif ->
         nif.inetAddresses.toList().filterIsInstance<Inet4Address>().map { addr ->
             val n = nif.name
             val label = when {
-                n.startsWith("wlan") -> "Home Wi-Fi"
-                n.startsWith("swlan") || n.startsWith("ap") || n.startsWith("wigig") -> "This phone's hotspot"
-                n.startsWith("rndis") || n.startsWith("usb") -> "USB tether"
+                n.startsWith("wlan") -> R.string.home_wifi
+                n.startsWith("swlan") || n.startsWith("ap") || n.startsWith("wigig") -> R.string.phone_hotspot
+                n.startsWith("rndis") || n.startsWith("usb") -> R.string.usb_tether
                 else -> null
             }
             label?.let { it to addr.hostAddress.orEmpty() }
@@ -162,10 +164,10 @@ fun ModernScreen(rt: GatewayRuntime, setTakeover: (Boolean) -> Unit, openAdvance
         modifier = Modifier.nestedScroll(scroll.nestedScrollConnection),
         topBar = {
             LargeTopAppBar(
-                title = { Text("SimBridge Gateway") },
+                title = { Text(stringResource(R.string.app_name)) },
                 actions = {
-                    IconButton(onClick = { rt.runSetup(); rt.restartSip() }) { Icon(Icons.Rounded.Refresh, "Refresh") }
-                    IconButton(onClick = openAdvanced) { Icon(Icons.Rounded.Tune, "Advanced") }
+                    IconButton(onClick = { rt.runSetup(); rt.restartSip() }) { Icon(Icons.Rounded.Refresh, stringResource(R.string.refresh)) }
+                    IconButton(onClick = openAdvanced) { Icon(Icons.Rounded.Tune, stringResource(R.string.advanced)) }
                 },
                 scrollBehavior = scroll,
             )
@@ -178,47 +180,47 @@ fun ModernScreen(rt: GatewayRuntime, setTakeover: (Boolean) -> Unit, openAdvance
         ) {
             item { HeroCard(h, cur.takeover) }
             item {
-                GroupCard("Status") {
+                GroupCard(stringResource(R.string.status)) {
                     val shz = h.shizuku == ShizukuConnector.State.CONNECTED
-                    StatusRow(Icons.Rounded.Shield, "Shizuku helper",
-                        if (shz) "Running" else "Not running — ${h.shizukuDetail.ifBlank { h.shizuku.name }}", shz)
+                    StatusRow(Icons.Rounded.Shield, stringResource(R.string.shizuku_helper),
+                        if (shz) stringResource(R.string.running) else stringResource(R.string.not_running, h.shizukuDetail.ifBlank { h.shizuku.name }), shz)
                     if (h.shizuku == ShizukuConnector.State.PERMISSION_REQUIRED || h.shizuku == ShizukuConnector.State.PERMISSION_DENIED) {
                         FilledTonalButton(onClick = { rt.shizuku.requestPermission() }, modifier = Modifier.padding(start = 56.dp, bottom = 8.dp)) {
-                            Text("Allow Shizuku access")
+                            Text(stringResource(R.string.allow_shizuku))
                         }
                     }
-                    StatusRow(Icons.Rounded.Smartphone, "Main phone",
-                        if (h.sip.ready) "Connected" else h.sip.detail.replaceFirstChar { it.uppercase() }, h.sip.ready)
-                    StatusRow(Icons.Rounded.GraphicEq, "Call audio access",
-                        if (h.audioReady) "Ready" else "Not available yet", h.audioReady)
+                    StatusRow(Icons.Rounded.Smartphone, stringResource(R.string.main_phone),
+                        if (h.sip.ready) stringResource(R.string.connected) else h.sip.detail.replaceFirstChar { it.uppercase() }, h.sip.ready)
+                    StatusRow(Icons.Rounded.GraphicEq, stringResource(R.string.call_audio),
+                        if (h.audioReady) stringResource(R.string.ready) else stringResource(R.string.not_ready), h.audioReady)
                     val b = battery
                     StatusRow(
                         when { b == null -> Icons.Rounded.BatteryFull; b.charging -> Icons.Rounded.BatteryChargingFull; b.percent <= 20 -> Icons.Rounded.BatteryAlert; else -> Icons.Rounded.BatteryFull },
-                        "Battery", b?.let { "${it.percent}%" + if (it.charging) " · charging" else " · on battery" } ?: "Unknown",
+                        stringResource(R.string.battery), b?.let { "${it.percent}%" + if (it.charging) stringResource(R.string.battery_charging) else stringResource(R.string.battery_unplugged) } ?: stringResource(R.string.unknown),
                         b == null || b.charging || b.percent > 20, neutralWhenOk = true,
                     )
                 }
             }
             item {
-                GroupCard("Controls") {
-                    SwitchRow(Icons.AutoMirrored.Rounded.PhoneForwarded, "Forward calls & texts",
-                        when { h.takeoverOffPending -> "Turning off after this call"; h.takeoverOnPending -> "Turning on after this call"
-                            cur.takeover -> "Calls and SMS go to your main phone"; else -> "Off — this phone rings normally" },
+                GroupCard(stringResource(R.string.controls)) {
+                    SwitchRow(Icons.AutoMirrored.Rounded.PhoneForwarded, stringResource(R.string.forward_calls),
+                        when { h.takeoverOffPending -> stringResource(R.string.turning_off); h.takeoverOnPending -> stringResource(R.string.turning_on)
+                            cur.takeover -> stringResource(R.string.calls_to_main); else -> stringResource(R.string.calls_stay_here) },
                         cur.takeover, setTakeover)
-                    SwitchRow(Icons.Rounded.BatterySaver, "Companion power saver",
-                        if (power) "On — only calls, SMS and hotspot stay active" else "Restrict other apps, location, Bluetooth and scanning",
+                    SwitchRow(Icons.Rounded.BatterySaver, stringResource(R.string.companion_saver),
+                        if (power) stringResource(R.string.companion_saver_on) else stringResource(R.string.companion_saver_off),
                         power, { rt.setCompanionPower(it) }, enabled = h.shizuku == ShizukuConnector.State.CONNECTED)
                     // Ultimate saver options, applied while the power saver is on.
-                    QuietRow(Icons.Rounded.NotificationsOff, "No sounds", "Ringtones, notifications, touch and charging sounds",
+                    QuietRow(Icons.Rounded.NotificationsOff, stringResource(R.string.no_sounds), stringResource(R.string.no_sounds_details),
                         quiet, 1, rt::setQuietFlags)
-                    QuietRow(Icons.Rounded.Vibration, "No vibration", "Calls, notifications, keyboard and touch feedback",
+                    QuietRow(Icons.Rounded.Vibration, stringResource(R.string.no_vibration), stringResource(R.string.no_vibration_details),
                         quiet, 2, rt::setQuietFlags)
-                    QuietRow(Icons.Rounded.MobileOff, "Keep the screen off", "No Always On Display, lift/tap to wake or notification wake-ups",
+                    QuietRow(Icons.Rounded.MobileOff, stringResource(R.string.screen_off), stringResource(R.string.screen_off_details),
                         quiet, 4, rt::setQuietFlags)
-                    QuietRow(Icons.Rounded.MobileOff, "OLED saver", "Dark theme and 60 Hz",
+                    QuietRow(Icons.Rounded.MobileOff, stringResource(R.string.oled_saver), stringResource(R.string.oled_saver_details),
                         quiet, 8, rt::setQuietFlags)
-                    SwitchRow(Icons.Rounded.VolumeOff, "Keep this phone silent during calls",
-                        "The call is heard only on the main phone", cur.muteEarpiece, { rt.setMuteEarpiece(it) })
+                    SwitchRow(Icons.Rounded.VolumeOff, stringResource(R.string.silent_in_call),
+                        stringResource(R.string.silent_in_call_details), cur.muteEarpiece, { rt.setMuteEarpiece(it) })
                 }
             }
             item { NetworkCard(addresses, cur.localSipPort) }
@@ -227,7 +229,7 @@ fun ModernScreen(rt: GatewayRuntime, setTakeover: (Boolean) -> Unit, openAdvance
             item { ActivityCard(log) }
             item {
                 TextButton(onClick = openAdvanced, modifier = Modifier.fillMaxWidth()) {
-                    Icon(Icons.Rounded.Tune, null); Spacer(Modifier.width(8.dp)); Text("Advanced settings & diagnostics")
+                    Icon(Icons.Rounded.Tune, null); Spacer(Modifier.width(8.dp)); Text(stringResource(R.string.advanced_settings))
                 }
             }
         }
@@ -238,11 +240,11 @@ fun ModernScreen(rt: GatewayRuntime, setTakeover: (Boolean) -> Unit, openAdvance
 private fun HeroCard(h: HealthState, takeover: Boolean) {
     val ok = takeover && h.cellularReady && h.sip.ready
     val (title, sub) = when {
-        !takeover -> "Forwarding is off" to "Calls and texts stay on this phone"
-        ok -> "Forwarding to your main phone" to "Calls, SMS and keypad tones are bridged"
-        !h.sip.ready -> "Main phone not connected" to "Open SimBridge on the main phone and check Wi-Fi"
-        h.shizuku != ShizukuConnector.State.CONNECTED -> "Shizuku isn't running" to "Calls can't be bridged until it starts"
-        else -> "Setting up" to h.readinessDetail
+        !takeover -> stringResource(R.string.forwarding_off) to stringResource(R.string.calls_stay)
+        ok -> stringResource(R.string.forwarding_to_main) to stringResource(R.string.forwarding_to_main_details)
+        !h.sip.ready -> stringResource(R.string.main_not_connected) to stringResource(R.string.open_simbridge)
+        h.shizuku != ShizukuConnector.State.CONNECTED -> stringResource(R.string.shizuku_not_running) to stringResource(R.string.shizuku_needed)
+        else -> stringResource(R.string.setting_up) to h.readinessDetail
     }
     val tint = if (ok) Good else if (!takeover) MaterialTheme.colorScheme.outline else Bad
     ElevatedCard(Modifier.fillMaxWidth(), shape = RoundedCornerShape(28.dp),
@@ -258,7 +260,7 @@ private fun HeroCard(h: HealthState, takeover: Boolean) {
                 Text(sub, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f))
                 if (h.session != null) {
                     Spacer(Modifier.height(6.dp))
-                    Text("● Call in progress", color = Good, style = MaterialTheme.typography.labelLarge)
+                    Text(stringResource(R.string.call_in_progress), color = Good, style = MaterialTheme.typography.labelLarge)
                 }
             }
         }
@@ -298,7 +300,7 @@ private fun QuietRow(icon: ImageVector, title: String, detail: String, flags: In
         colors = ListItemDefaults.colors(containerColor = Color.Transparent),
         leadingContent = { Icon(icon, null, tint = MaterialTheme.colorScheme.onSurfaceVariant) },
         headlineContent = { Text(title) },
-        supportingContent = { Text(detail + " · with power saver on") },
+        supportingContent = { Text(detail + stringResource(R.string.saver_enabled)) },
         trailingContent = { Checkbox(checked = on, onCheckedChange = { set(if (it) flags or bit else flags and bit.inv()) }) },
     )
 }
@@ -316,24 +318,24 @@ private fun SwitchRow(icon: ImageVector, title: String, detail: String, checked:
 }
 
 @Composable
-private fun NetworkCard(addresses: List<Pair<String, String>>, port: Int) {
+private fun NetworkCard(addresses: List<Pair<Int, String>>, port: Int) {
     val ctx = LocalContext.current
-    GroupCard("Main phone connects to") {
+    GroupCard(stringResource(R.string.connect_to)) {
         if (addresses.isEmpty()) {
-            StatusRow(Icons.Rounded.Wifi, "No network", "Connect this phone to Wi-Fi or turn on its hotspot", false)
+            StatusRow(Icons.Rounded.Wifi, stringResource(R.string.no_network), stringResource(R.string.no_network_details), false)
         }
         addresses.forEach { (label, ip) ->
             ListItem(
                 colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                leadingContent = { Icon(if (label.contains("hotspot")) Icons.Rounded.WifiTethering else Icons.Rounded.Wifi, null,
+                leadingContent = { Icon(if (label == R.string.phone_hotspot) Icons.Rounded.WifiTethering else Icons.Rounded.Wifi, null,
                     tint = MaterialTheme.colorScheme.onSurfaceVariant) },
-                headlineContent = { Text(label) },
+                headlineContent = { Text(stringResource(label)) },
                 supportingContent = { Text("$ip:$port", fontFamily = FontFamily.Monospace) },
                 trailingContent = {
                     IconButton(onClick = {
                         ctx.getSystemService(ClipboardManager::class.java)
                             ?.setPrimaryClip(ClipData.newPlainText("gateway", "sip:$ip:$port;transport=udp"))
-                    }) { Icon(Icons.Rounded.ContentCopy, "Copy") }
+                    }) { Icon(Icons.Rounded.ContentCopy, stringResource(R.string.copy)) }
                 },
             )
         }
@@ -349,32 +351,32 @@ private fun SecurityCard(rt: GatewayRuntime, current: String) {
     var legacy by remember { mutableStateOf(rt.pairing.legacyUdp) }
     var sipApp by remember { mutableStateOf<SipAppProvisioning.Account?>(null) }
     val fp = remember(current) { runCatching { rt.pairing.fingerprint() }.getOrDefault("") }
-    GroupCard("Security") {
+    GroupCard(stringResource(R.string.security)) {
         val ok = current.isNotEmpty()
         ListItem(
             colors = ListItemDefaults.colors(containerColor = Color.Transparent),
             leadingContent = { Icon(if (ok) Icons.Rounded.Lock else Icons.Rounded.LockOpen, null, tint = if (ok) Good else Warn) },
-            headlineContent = { Text(if (ok) "Encrypted link" else "Not paired yet") },
-            supportingContent = { Text(if (ok) "TLS + SRTP. Only phones that scanned this phone's code can connect. Key ${fp.take(8)}"
-                else "Pair your main phone to start") },
+            headlineContent = { Text(if (ok) stringResource(R.string.encrypted_link) else stringResource(R.string.not_paired)) },
+            supportingContent = { Text(if (ok) stringResource(R.string.encrypted_details, fp.take(8))
+                else stringResource(R.string.pair_to_start)) },
         )
         Row(Modifier.padding(horizontal = 20.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Button(onClick = {
                 qrPassword = if (current.isEmpty()) rt.resetPairing() else current
                 showQr = true
-            }) { Icon(Icons.Rounded.QrCode2, null); Spacer(Modifier.width(8.dp)); Text("Pair a phone") }
-            TextButton(onClick = { confirmReset = true }) { Text("New key") }
+            }) { Icon(Icons.Rounded.QrCode2, null); Spacer(Modifier.width(8.dp)); Text(stringResource(R.string.pair_phone)) }
+            TextButton(onClick = { confirmReset = true }) { Text(stringResource(R.string.new_key)) }
         }
-        TextButton(onClick = { sipApp = SipAppProvisioning.start(rt, lanAddress() ?: "this phone's IP") },
+        TextButton(onClick = { sipApp = SipAppProvisioning.start(rt, lanAddress() ?: UnknownLanAddress) },
             enabled = current.isNotEmpty(), modifier = Modifier.padding(horizontal = 12.dp)) {
-            Text("Use another SIP app (iPhone, computer)")
+            Text(stringResource(R.string.use_sip_app))
         }
         ListItem(
             modifier = Modifier.clickable { legacy = !legacy; rt.setLegacyUdp(legacy) },
             colors = ListItemDefaults.colors(containerColor = Color.Transparent),
             leadingContent = { Icon(Icons.Rounded.Warning, null, tint = if (legacy) Warn else MaterialTheme.colorScheme.onSurfaceVariant) },
-            headlineContent = { Text("Allow other SIP apps") },
-            supportingContent = { Text("Plain SIP/UDP on port 5062 for apps like baresip. Unencrypted: leave off unless you need it.") },
+            headlineContent = { Text(stringResource(R.string.allow_sip_apps)) },
+            supportingContent = { Text(stringResource(R.string.allow_sip_apps_details)) },
             trailingContent = { Switch(legacy, { legacy = it; rt.setLegacyUdp(it) }) },
         )
     }
@@ -384,49 +386,50 @@ private fun SecurityCard(rt: GatewayRuntime, current: String) {
         AlertDialog(
             onDismissRequest = { showQr = false },
             icon = { Icon(Icons.Rounded.QrCode2, null) },
-            title = { Text("Scan with SimBridge") },
+            title = { Text(stringResource(R.string.scan_with_simbridge)) },
             text = {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Image(bmp.asImageBitmap(), "Pairing code", Modifier.size(260.dp).clip(RoundedCornerShape(12.dp)))
+                    Image(bmp.asImageBitmap(), stringResource(R.string.pairing_code), Modifier.size(260.dp).clip(RoundedCornerShape(12.dp)))
                     Spacer(Modifier.height(12.dp))
-                    Text("On your main phone: SimBridge → Settings → Pair with SIM phone. " +
-                        "This code contains the password: don't share it.", style = MaterialTheme.typography.bodySmall)
+                    Text(stringResource(R.string.pairing_steps) +
+                        stringResource(R.string.pairing_password), style = MaterialTheme.typography.bodySmall)
                 }
             },
-            confirmButton = { TextButton({ showQr = false }) { Text("Done") } },
-            dismissButton = { TextButton({ copy(ctx, uri); Toast.makeText(ctx, "Pairing link copied", Toast.LENGTH_SHORT).show() }) { Text("Copy link") } },
+            confirmButton = { TextButton({ showQr = false }) { Text(stringResource(R.string.done)) } },
+            dismissButton = { TextButton({ copy(ctx, uri); Toast.makeText(ctx, ctx.getString(R.string.pair_link_copied), Toast.LENGTH_SHORT).show() }) { Text(stringResource(R.string.copy_link)) } },
         )
     }
     sipApp?.let { a ->
         val bmp = remember(a.url) { qrBitmap(a.url, 720) }
         AlertDialog(
             onDismissRequest = { sipApp = null },
-            title = { Text("Another SIP app") },
+            title = { Text(stringResource(R.string.other_sip_app)) },
             text = {
                 Column(Modifier.verticalScroll(rememberScrollState()), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text("Linphone (iPhone, Android, Mac, Windows, Linux): Settings → Assistant → Fetch remote configuration → scan this code. It works once, for 10 minutes.",
+                    Text(stringResource(R.string.linphone_instructions),
                         style = MaterialTheme.typography.bodySmall)
                     Spacer(Modifier.height(8.dp))
-                    Image(bmp.asImageBitmap(), "Linphone setup code", Modifier.size(220.dp).clip(RoundedCornerShape(12.dp)))
+                    Image(bmp.asImageBitmap(), stringResource(R.string.linphone_code), Modifier.size(220.dp).clip(RoundedCornerShape(12.dp)))
                     Spacer(Modifier.height(8.dp))
-                    Text("Other apps (Acrobits, Zoiper, …):\nServer ${a.host}:${a.port} · transport TLS\nUser ${a.user} · password ${a.password}\n" +
-                        "Media encryption SRTP (SDES), required · don't verify the server certificate",
+                    val host = if (a.host == UnknownLanAddress) stringResource(R.string.this_phone_ip) else a.host
+                    Text(stringResource(R.string.sip_details, host, a.port, a.user, a.password) +
+                        stringResource(R.string.sip_encryption),
                         style = MaterialTheme.typography.bodySmall)
                     Spacer(Modifier.height(8.dp))
-                    Text("iPhone apps are paused in the background, so incoming calls only ring while the app is open, unless the app has its own push service.",
+                    Text(stringResource(R.string.iphone_background),
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             },
-            confirmButton = { TextButton({ sipApp = null }) { Text("Done") } },
+            confirmButton = { TextButton({ sipApp = null }) { Text(stringResource(R.string.done)) } },
         )
     }
     if (confirmReset) AlertDialog(
         onDismissRequest = { confirmReset = false },
         icon = { Icon(Icons.Rounded.Warning, null) },
-        title = { Text("Make a new key?") },
-        text = { Text("Every paired phone is disconnected and must scan the new code. Use this if you lost a paired phone.") },
-        confirmButton = { TextButton({ qrPassword = rt.resetPairing(); confirmReset = false; showQr = true }) { Text("New key") } },
-        dismissButton = { TextButton({ confirmReset = false }) { Text("Cancel") } },
+        title = { Text(stringResource(R.string.new_key_confirm)) },
+        text = { Text(stringResource(R.string.new_key_details)) },
+        confirmButton = { TextButton({ qrPassword = rt.resetPairing(); confirmReset = false; showQr = true }) { Text(stringResource(R.string.new_key)) } },
+        dismissButton = { TextButton({ confirmReset = false }) { Text(stringResource(R.string.cancel)) } },
     )
 }
 
@@ -438,23 +441,23 @@ private fun MmsCard(rt: GatewayRuntime) {
     val isDefault = remember(tick) { MmsGateway.isDefaultSmsApp(ctx) }
     val launcher = androidx.activity.compose.rememberLauncherForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult()) { tick++ }
-    GroupCard("Picture & group messages") {
+    GroupCard(stringResource(R.string.mms_group)) {
         ListItem(
             colors = ListItemDefaults.colors(containerColor = Color.Transparent),
             leadingContent = { Icon(Icons.Rounded.QrCode2, null, tint = if (isDefault) Good else MaterialTheme.colorScheme.onSurfaceVariant) },
-            headlineContent = { Text(if (isDefault) "On" else "Off") },
-            supportingContent = { Text(if (isDefault) "SimBridge Gateway is this phone's SMS app, so MMS and group texts reach your main phone."
-                else "Android only gives MMS to the default SMS app. Make SimBridge Gateway the SMS app here; texts still reach your main phone either way.") },
+            headlineContent = { Text(if (isDefault) stringResource(R.string.on) else stringResource(R.string.off)) },
+            supportingContent = { Text(if (isDefault) stringResource(R.string.mms_enabled)
+                else stringResource(R.string.mms_disabled)) },
         )
         Row(Modifier.padding(horizontal = 20.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             if (!isDefault) Button(onClick = {
                 val rm = ctx.getSystemService(android.app.role.RoleManager::class.java)
                 runCatching { launcher.launch(rm.createRequestRoleIntent(android.app.role.RoleManager.ROLE_SMS)) }
                     .onFailure { rt.control.smsApp(true) }
-            }) { Text("Make SMS app") }
+            }) { Text(stringResource(R.string.make_sms_default)) }
             else TextButton(onClick = {
                 runCatching { ctx.startActivity(android.content.Intent(android.provider.Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS)) }
-            }) { Text("Change default apps") }
+            }) { Text(stringResource(R.string.change_default_apps)) }
         }
     }
 }
@@ -477,13 +480,13 @@ private fun qrBitmap(text: String, size: Int): Bitmap {
 @Composable
 private fun ActivityCard(log: List<String>) {
     var open by remember { mutableStateOf(false) }
-    GroupCard("Recent activity") {
+    GroupCard(stringResource(R.string.recent_activity)) {
         ListItem(
             modifier = Modifier.clickable { open = !open },
             colors = ListItemDefaults.colors(containerColor = Color.Transparent),
             leadingContent = { Icon(Icons.AutoMirrored.Rounded.ReceiptLong, null, tint = MaterialTheme.colorScheme.onSurfaceVariant) },
-            headlineContent = { Text(log.lastOrNull()?.substringAfter(' ')?.take(60) ?: "Nothing yet") },
-            supportingContent = { Text(if (open) "Tap to hide" else "Tap to show the log") },
+            headlineContent = { Text(log.lastOrNull()?.substringAfter(' ')?.take(60) ?: stringResource(R.string.no_activity)) },
+            supportingContent = { Text(if (open) stringResource(R.string.hide_log) else stringResource(R.string.show_log)) },
             trailingContent = { Icon(if (open) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore, null) },
         )
         AnimatedVisibility(open) {

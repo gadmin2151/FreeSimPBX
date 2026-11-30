@@ -433,7 +433,7 @@
     <string name="night_data">Выключать мобильные данные</string>
     <string name="night_saver">Включать энергосбережение</string>
     <string name="limit_title">Месячный лимит данных</string>
-    <string name="limit_sub">SMS при 80 % и 100 % этого объёма.</string>
+    <string name="limit_sub" formatted="false">SMS при 80 % и 100 % этого объёма.</string>
     <string name="smart_title">Умная точка доступа</string>
     <string name="smart_on">Точка доступа только при необходимости</string>
     <string name="smart_sub">Выключается, когда оба телефона в одной Wi-Fi сети и ею никто не пользуется; включается без Wi-Fi.</string>

@@ -433,7 +433,7 @@
     <string name="night_data">Couper les données mobiles</string>
     <string name="night_saver">Activer l\'économie d\'énergie</string>
     <string name="limit_title">Limite de données mensuelle</string>
-    <string name="limit_sub">Recevoir un SMS à 80 % et 100 % de cette quantité.</string>
+    <string name="limit_sub" formatted="false">Recevoir un SMS à 80 % et 100 % de cette quantité.</string>
     <string name="smart_title">Point d\'accès intelligent</string>
     <string name="smart_on">Point d\'accès seulement si nécessaire</string>
     <string name="smart_sub">S\'éteint quand les deux téléphones partagent un Wi-Fi et que personne ne l\'utilise ; se rallume sans Wi-Fi.</string>

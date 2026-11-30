@@ -1,5 +1,6 @@
 package io.github.sparkcyf.voicesipagent.app
 
+import androidx.compose.ui.res.stringResource
 import android.os.Bundle
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -39,27 +40,27 @@ class GatewayDialerActivity : DialerRoleActivity() {
                         verticalArrangement = Arrangement.spacedBy(16.dp)) {
                         Text("Voice SIP Agent", style = MaterialTheme.typography.headlineSmall)
                         Text(health.calls.summary)
-                        Text(if (health.session == null) "No gateway session" else "Gateway bridge active")
+                        Text(if (health.session == null) stringResource(R.string.no_gateway_session) else stringResource(R.string.gateway_active))
                         // Avoid putting server names or low-level failure details on a locked screen.
                         Text(when {
-                            health.takeoverOffPending -> "Gateway will turn off after current calls end."
-                            health.takeoverOnPending -> "Gateway will turn on after current calls end."
-                            health.dialerChangePending -> "Waiting for current calls to end before changing the dialer."
-                            !health.takeover -> "Gateway is off. Switch to your usual dialer to handle calls."
-                            health.cellularReady -> "Gateway is ready to bridge calls through the PBX."
-                            else -> "Gateway is unavailable. Open configuration or switch to your usual dialer."
+                            health.takeoverOffPending -> stringResource(R.string.gateway_turning_off)
+                            health.takeoverOnPending -> stringResource(R.string.gateway_turning_on)
+                            health.dialerChangePending -> stringResource(R.string.wait_dialer_change)
+                            !health.takeover -> stringResource(R.string.gateway_off_choose_dialer)
+                            health.cellularReady -> stringResource(R.string.gateway_ready_pbx)
+                            else -> stringResource(R.string.gateway_unavailable)
                         })
                         Button(onClick = { setTakeoverFromUi(!settings.takeover) }, enabled = !health.dialerChangeRunning) {
-                            Text(if (settings.takeover) "Turn takeover off" else "Turn takeover on")
+                            Text(if (settings.takeover) stringResource(R.string.turn_takeover_off) else stringResource(R.string.turn_takeover_on))
                         }
-                        Text("For manual calls, restore your usual phone app or choose one in system Settings.")
-                        if (health.holdsDialer) Button(onClick = ::switchDialer, enabled = !health.dialerChangeRunning) { Text("Restore previous dialer") }
-                        OutlinedButton(onClick = ::chooseDialerInSettings, enabled = !health.dialerChangeRunning) { Text("Choose dialer in Settings") }
-                        if (health.dialerChangePending) OutlinedButton(onClick = ::cancelDialerChange) { Text("Cancel dialer change") }
+                        Text(stringResource(R.string.restore_dialer_help))
+                        if (health.holdsDialer) Button(onClick = ::switchDialer, enabled = !health.dialerChangeRunning) { Text(stringResource(R.string.restore_dialer)) }
+                        OutlinedButton(onClick = ::chooseDialerInSettings, enabled = !health.dialerChangeRunning) { Text(stringResource(R.string.choose_dialer)) }
+                        if (health.dialerChangePending) OutlinedButton(onClick = ::cancelDialerChange) { Text(stringResource(R.string.cancel_dialer_change)) }
                         if (!health.holdsDialer && health.dialerRoleAvailable) {
-                            OutlinedButton(onClick = { setTakeoverFromUi(true) }, enabled = !health.dialerChangeRunning) { Text("Enable takeover") }
+                            OutlinedButton(onClick = { setTakeoverFromUi(true) }, enabled = !health.dialerChangeRunning) { Text(stringResource(R.string.enable_takeover)) }
                         }
-                        OutlinedButton(onClick = ::openConfiguration) { Text("Open configuration") }
+                        OutlinedButton(onClick = ::openConfiguration) { Text(stringResource(R.string.open_config)) }
                         if (message.isNotEmpty()) Text(message)
                     }
                 }

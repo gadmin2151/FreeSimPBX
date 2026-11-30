@@ -468,7 +468,7 @@
     <string name="night_data">Mobil veriyi kapat</string>
     <string name="night_saver">Pil tasarrufunu aç</string>
     <string name="limit_title">Aylık veri sınırı</string>
-    <string name="limit_sub">Bu miktarın %80\'inde ve %100\'ünde mesaj al.</string>
+    <string name="limit_sub" formatted="false">Bu miktarın %80\'inde ve %100\'ünde mesaj al.</string>
     <string name="smart_title">Akıllı hotspot</string>
     <string name="smart_on">Hotspot yalnızca gerektiğinde</string>
     <string name="smart_sub">İki telefon aynı Wi-Fi\'dayken ve kimse kullanmıyorken kapanır; Wi-Fi gidince açılır.</string>

@@ -469,7 +469,7 @@
     <string name="night_data">Turn mobile data off</string>
     <string name="night_saver">Turn battery saver on</string>
     <string name="limit_title">Monthly data limit</string>
-    <string name="limit_sub">Get a text at 80 % and 100 % of this amount.</string>
+    <string name="limit_sub" formatted="false">Get a text at 80 % and 100 % of this amount.</string>
     <string name="smart_title">Smart hotspot</string>
     <string name="smart_on">Hotspot only when needed</string>
     <string name="smart_sub">Turns off when both phones share a Wi-Fi and nobody uses it; back on when Wi-Fi is gone.</string>
@@ -549,4 +549,17 @@
     <string name="chk_mic_blocked">No sound from any microphone source. Check Privacy > Microphone access and the phone\'s own call features.</string>
     <string name="chk_mic_ok">Works (source: %1$s)</string>
     <string name="chk_mic_test">Test</string>
+
+    <string name="backup_export">"Export"</string>
+    <string name="backup_import">"Import"</string>
+    <string name="backup_exported">"Exported %1$d texts"</string>
+    <string name="backup_imported">"Imported %1$d texts"</string>
+    <string name="backup_export_failed">"Export failed: %1$s"</string>
+    <string name="backup_import_failed">"Import failed: %1$s"</string>
+    <string name="n_missed_while_offline">"%1$s · while this phone was offline"</string>
+    <string name="web_texts_title">"SimBridge texts"</string>
+    <string name="web_login_help">"Type the code shown in SimBridge → Settings → Texts on your computer."</string>
+    <string name="web_log_in">"Log in"</string>
+    <string name="web_wrong_code">"Wrong code"</string>
+    <string name="web_photo">"📷 Photo"</string>
 </resources>

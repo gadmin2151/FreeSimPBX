@@ -133,7 +133,7 @@ fun SettingsScreen(core: LinkCore, section: Int? = null, onSection: (Int?) -> Un
                 uri ?: return@rememberLauncherForActivityResult
                 val r = runCatching { io.github.simbridge.Backup.export(ctx, uri, backupPw) }
                 backupPw = null
-                android.widget.Toast.makeText(ctx, r.fold({ "Exported $it texts" }, { "Export failed: ${it.message}" }),
+                android.widget.Toast.makeText(ctx, r.fold({ ctx.getString(R.string.backup_exported, it) }, { ctx.getString(R.string.backup_export_failed, it.message.orEmpty()) }),
                     android.widget.Toast.LENGTH_LONG).show()
             }
             val importLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
@@ -142,7 +142,7 @@ fun SettingsScreen(core: LinkCore, section: Int? = null, onSection: (Int?) -> Un
                 // An encrypted file: ask for its password, then import.
                 if (runCatching { io.github.simbridge.Backup.isEncrypted(ctx, uri) }.getOrDefault(false)) { pwAsk = "import" to uri; return@rememberLauncherForActivityResult }
                 val r = runCatching { io.github.simbridge.Backup.import(ctx, uri) }
-                android.widget.Toast.makeText(ctx, r.fold({ "Imported $it texts" }, { "Import failed: ${it.message}" }),
+                android.widget.Toast.makeText(ctx, r.fold({ ctx.getString(R.string.backup_imported, it) }, { ctx.getString(R.string.backup_import_failed, it.message.orEmpty()) }),
                     android.widget.Toast.LENGTH_LONG).show()
             }
             var web by remember { mutableStateOf(core.prefs.webTexts) }
@@ -289,8 +289,8 @@ fun SettingsScreen(core: LinkCore, section: Int? = null, onSection: (Int?) -> Un
                 Card(Icons.Filled.Sms, stringResource(R.string.set_backup),
                     stringResource(R.string.set_backup_text), ok = true) {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        FilledTonalButton({ pwAsk = "export" to null }) { Text("Export") }
-                        TextButton({ importLauncher.launch(arrayOf("application/json", "text/plain", "application/octet-stream")) }) { Text("Import") }
+                        FilledTonalButton({ pwAsk = "export" to null }) { Text(stringResource(R.string.backup_export)) }
+                        TextButton({ importLauncher.launch(arrayOf("application/json", "text/plain", "application/octet-stream")) }) { Text(stringResource(R.string.backup_import)) }
                     }
                 }
                 pwAsk?.let { (mode, uri) ->
@@ -314,7 +314,7 @@ fun SettingsScreen(core: LinkCore, section: Int? = null, onSection: (Int?) -> Un
                                         if (pw.isEmpty()) ".json" else ".sbx")
                                 } else {
                                     val r = runCatching { io.github.simbridge.Backup.import(ctx, uri!!, pw) }
-                                    android.widget.Toast.makeText(ctx, r.fold({ "Imported $it texts" }, { "Import failed: ${it.message}" }),
+                                    android.widget.Toast.makeText(ctx, r.fold({ ctx.getString(R.string.backup_imported, it) }, { ctx.getString(R.string.backup_import_failed, it.message.orEmpty()) }),
                                         android.widget.Toast.LENGTH_LONG).show()
                                 }
                             }, enabled = mode == "export" || pw.isNotEmpty()) { Text(stringResource(R.string.ok)) }

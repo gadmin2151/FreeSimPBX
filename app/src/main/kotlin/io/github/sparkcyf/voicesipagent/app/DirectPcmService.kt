@@ -32,10 +32,10 @@ class DirectPcmService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (worker != null) return START_NOT_STICKY
         val nm = getSystemService(NotificationManager::class.java)
-        nm.createNotificationChannel(NotificationChannel("direct-pcm", "Direct call PCM", NotificationManager.IMPORTANCE_LOW))
+        nm.createNotificationChannel(NotificationChannel("direct-pcm", getString(R.string.notification_pcm_call), NotificationManager.IMPORTANCE_LOW))
         startForeground(2, Notification.Builder(this, "direct-pcm")
-            .setSmallIcon(R.drawable.ic_gateway).setContentTitle("Direct telephony PCM")
-            .setContentText("ADB audio test active; stop with direct-stop").setOngoing(true).build())
+            .setSmallIcon(R.drawable.ic_gateway).setContentTitle(getString(R.string.notification_pcm_telephony))
+            .setContentText(getString(R.string.notification_pcm_active)).setOngoing(true).build())
         wakeLock = getSystemService(PowerManager::class.java)
             .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "voicesipagent:direct-pcm")
             .apply { acquire(190_000L) }

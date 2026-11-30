@@ -262,7 +262,8 @@ class Notifier(private val context: Context, private val core: LinkCore) {
         val b = Notification.Builder(context, CH_MISSED)
             .setSmallIcon(android.R.drawable.stat_notify_missed_call)
             .setContentTitle(context.getString(R.string.missed_call))
-            .setContentText("$who${if (sim > 0) " · SIM $sim" else ""} · while this phone was offline")
+            .setContentText(context.getString(R.string.n_missed_while_offline,
+                "$who${if (sim > 0) " · SIM $sim" else ""}"))
             .setWhen(at).setShowWhen(true)
             .setCategory(Notification.CATEGORY_MISSED_CALL)
             .setAutoCancel(true)

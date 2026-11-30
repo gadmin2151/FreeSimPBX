@@ -86,7 +86,7 @@ class GatewayService : Service() {
 
     private fun promote(health: HealthState) {
         val nm = getSystemService(NotificationManager::class.java)
-        nm.createNotificationChannel(NotificationChannel(CHANNEL, "Gateway status", NotificationManager.IMPORTANCE_LOW))
+        nm.createNotificationChannel(NotificationChannel(CHANNEL, getString(R.string.notification_status), NotificationManager.IMPORTANCE_LOW))
         if (Build.VERSION.SDK_INT >= 34) {
             startForeground(NOTIFICATION_ID, build(summary(health)), ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
         } else {
@@ -132,13 +132,13 @@ class GatewayService : Service() {
     }
 
     private fun summary(h: HealthState): String = when {
-        h.session != null -> "In call · ${h.session}"
-        !h.takeover && h.holdsDialer -> "Takeover off. Still your default phone app; change it in Settings."
-        !h.takeover -> "Call takeover off"
-        h.loopbackTest -> "Loopback test mode"
-        !h.privilegedReady -> "Setup needed · Shizuku ${h.shizuku.name.lowercase()}"
-        !h.sip.ready -> "SIP: ${h.sip.detail}"
-        else -> "Ready · ${h.sip.detail}"
+        h.session != null -> getString(R.string.notification_in_call, h.session)
+        !h.takeover && h.holdsDialer -> getString(R.string.notification_dialer_still_default)
+        !h.takeover -> getString(R.string.notification_takeover_off)
+        h.loopbackTest -> getString(R.string.notification_loopback)
+        !h.privilegedReady -> getString(R.string.notification_needs_setup, h.shizuku.name.lowercase())
+        !h.sip.ready -> getString(R.string.notification_sip, h.sip.detail)
+        else -> getString(R.string.notification_ready, h.sip.detail)
     }
 
     private fun build(text: String): Notification {
