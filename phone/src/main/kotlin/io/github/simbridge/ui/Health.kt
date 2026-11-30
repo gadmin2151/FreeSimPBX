@@ -53,10 +53,6 @@ private fun linkText(w: WifiLink) = "${w.band} · ↓${w.rx} ↑${w.tx} Mb/s · 
 fun LinkHealth(core: LinkCore, s: GatewayStatus?) {
     val ctx = LocalContext.current
     var tick by remember { mutableIntStateOf(0) }
-    // Microphone test: null = not run, "" = running, else the result line.
-    var mic by remember { mutableStateOf<Pair<Boolean, String>?>(null) }
-    var micRunning by remember { mutableStateOf(false) }
-    val scope = androidx.compose.runtime.rememberCoroutineScope()
     LaunchedEffect(Unit) { while (true) { delay(5000); tick++ } }
     val mine = remember(tick) { WifiLink.local(ctx) }
     val theirs = s?.wifi
@@ -108,6 +104,10 @@ private data class Check(
 @Composable
 fun DiagnosticsPage(core: LinkCore, s: GatewayStatus?, online: Boolean, onTool: (Tool) -> Unit) {
     val ctx = LocalContext.current
+    // Microphone test: null = not run, else (works, result line).
+    var mic by remember { mutableStateOf<Pair<Boolean, String>?>(null) }
+    var micRunning by remember { mutableStateOf(false) }
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
     val link by core.status.collectAsState()
     var tick by remember { mutableIntStateOf(0) }
     LaunchedEffect(Unit) { core.control.refresh(); while (true) { delay(2000); tick++ } }
