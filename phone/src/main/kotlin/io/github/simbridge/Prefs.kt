@@ -75,6 +75,16 @@ class Prefs(context: Context) {
         get() = p.getBoolean("full_screen_calls", true)
         set(v) = p.edit().putBoolean("full_screen_calls", v).apply()
 
+    /** Install new versions from GitHub by themselves (off in the F-Droid build). */
+    var autoUpdate: Boolean
+        get() = p.getBoolean("auto_update", BuildConfig.UPDATE_CHECK_DEFAULT)
+        set(v) = p.edit().putBoolean("auto_update", v).apply()
+
+    /** Keep SimBridge out of the Recents screen (icon, notifications and connection stay). */
+    var hideFromRecents: Boolean
+        get() = p.getBoolean("hide_recents", false)
+        set(v) = p.edit().putBoolean("hide_recents", v).apply()
+
     /** The microphone source that last worked in a call (null = not known yet). */
     var micSource: Int?
         get() = p.getInt("mic_source", -1).takeIf { it >= 0 }

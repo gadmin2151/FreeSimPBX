@@ -132,6 +132,8 @@ class GatewayControl(private val app: Context, private val rt: GatewayRuntime) {
             // so its owner can lock the screen first. No second SIM needed.
             "test-call" -> android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(
                 { rt.testCall("+905550000002") }, o.optInt("delay", 10).coerceIn(0, 60) * 1000L)
+            // A main phone asks the SIM phone to update SimBridge Gateway now.
+            "self-update" -> GatewayUpdater.check(app, force = true, privileged = { a, x -> rt.shizuku.service?.let { privilegedRaw(a, x) } }) { rt.alerts.post(it) }
             "contacts-get" -> rt.worker {
                 val all = ContactNames.everyNumber(app)
                 val parts = all.chunked(300).ifEmpty { listOf(emptyList()) }
@@ -651,6 +653,8 @@ class GatewayControl(private val app: Context, private val rt: GatewayRuntime) {
 
     /** Every minute: hotspot only when needed, night mode, the monthly data limit. */
     private fun housekeeping() {
+        // Once a day: install a newer SimBridge Gateway from GitHub by itself.
+        GatewayUpdater.check(app, force = false, privileged = { a, x -> rt.shizuku.service?.let { privilegedRaw(a, x) } }) { rt.alerts.post(it) }
         BatteryInfo.read(app)?.let { BatteryMeter.sample(app, it.charging) }
         checkInternet()
         // Smart hotspot: off when the main phones reach us some other way and nobody uses it.

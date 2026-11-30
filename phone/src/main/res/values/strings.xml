@@ -562,4 +562,18 @@
     <string name="web_log_in">"Log in"</string>
     <string name="web_wrong_code">"Wrong code"</string>
     <string name="web_photo">"📷 Photo"</string>
+    <string name="recents_title">Recents</string>
+    <string name="recents_text">Keep SimBridge out of the Recents screen. The icon, notifications and the connection stay.</string>
+    <string name="recents_switch">Hide from Recents</string>
+    <string name="upd_auto">Install updates by themselves</string>
+    <string name="upd_downloading">Downloading the update… %1$d %%</string>
+    <string name="upd_installing">Installing the update…</string>
+    <string name="upd_tap_title">Tap to finish updating</string>
+    <string name="upd_tap_text">Android asks once to allow updates from SimBridge. After that they install by themselves.</string>
+    <string name="upd_failed">Update failed: %1$s</string>
+    <string name="upd_install">Install update</string>
+    <string name="upd_gw_ok">SIM phone: SimBridge Gateway %1$s (latest %2$s)</string>
+    <string name="upd_gw_old">SIM phone: SimBridge Gateway %1$s, update %2$s available</string>
+    <string name="upd_gw_now">Update SIM phone now</string>
+    <string name="upd_gw_asked">SIM phone is updating…</string>
 </resources>

@@ -15,6 +15,9 @@ object UpdateCheck {
     /** Newer version name, or null when up to date / unknown. */
     val latest: StateFlow<String?> = _latest
 
+    /** The newest release seen on GitHub (also when this phone already has it), or null. */
+    fun releaseVersion(ctx: Context): String? = ctx.getSharedPreferences("update", Context.MODE_PRIVATE).getString("latest", null)
+
     fun maybeCheck(ctx: Context, force: Boolean = false) {
         val core = LinkApp.core(ctx)
         if (!core.prefs.updateCheck && !force) return
@@ -31,6 +34,9 @@ object UpdateCheck {
                 val tag = c.inputStream.use { JSONObject(it.readBytes().toString(Charsets.UTF_8)).optString("tag_name") }.removePrefix("v")
                 p.edit().putString("latest", tag).putLong("at", System.currentTimeMillis()).apply()
                 _latest.value = tag.takeIf { newer(it, BuildConfig.VERSION_NAME) }
+                // Install by itself, but never in the middle of a call.
+                if (_latest.value != null && core.prefs.autoUpdate && ActiveCall.current == null && ActiveCall.shown == null)
+                    Updater.install(ctx, tag)
             }.onFailure { Log.w("update check failed: ${it.message}") }
         }.start()
     }
