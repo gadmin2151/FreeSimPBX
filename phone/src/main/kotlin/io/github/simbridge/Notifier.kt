@@ -13,6 +13,9 @@ import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.drawable.Icon
 import android.telecom.TelecomManager
+import io.github.sparkcyf.voicesipagent.sip.GatewayAlertKind
+
+internal const val GATEWAY_CONVERSATION = "SimBridge Gateway"
 
 class Notifier(private val context: Context, private val core: LinkCore) {
     private val nm = context.getSystemService(NotificationManager::class.java)
@@ -60,8 +63,14 @@ class Notifier(private val context: Context, private val core: LinkCore) {
     }
 
     /** [silent]: update the conversation's notification without sound or pop-up (rules, quiet hours). */
-    fun showMessages(key: String, address: String, silent: Boolean = false) {
-        val unread = core.store.unreadIn(key)
+    @Synchronized
+    fun showMessages(key: String, address: String, silent: Boolean = false, newGatewayAlert: GatewayAlertKind? = null) {
+        val gateway = address == GATEWAY_CONVERSATION
+        if (gateway && !core.prefs.gatewayNotifications) return
+        if (newGatewayAlert != null && !core.prefs.gatewayAlertEnabled(newGatewayAlert)) return
+        val unread = core.store.unreadIn(key) {
+            !gateway || core.prefs.gatewayAlertEnabled(it.gatewayAlert ?: GatewayAlertKind.OTHER)
+        }
         if (unread.isEmpty()) { nm.cancel(key.hashCode()); return }
         val info = core.contacts.lookup(address)
         val name = info?.name ?: address
@@ -130,6 +139,7 @@ class Notifier(private val context: Context, private val core: LinkCore) {
         runCatching { nm.notify(key.hashCode(), n) }
     }
 
+    @Synchronized
     fun cancel(key: String) = nm.cancel(key.hashCode())
 
     /** Who a screened caller says they are; the call itself rings right after. */

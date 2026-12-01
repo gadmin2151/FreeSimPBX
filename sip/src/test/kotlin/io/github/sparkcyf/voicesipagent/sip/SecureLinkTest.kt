@@ -81,7 +81,10 @@ class SecureLinkTest {
         val gw = gateway(ks, texts, gwLeg)
         val ph = phone(gw.tlsPort!!, pin)
         val inbox = CopyOnWriteArrayList<String>()
-        ph.incomingMessageHandler = { from, name, text, meta -> inbox += "$from|$name|$text|${meta.sim}"; true }
+        ph.incomingMessageHandler = { from, name, text, meta ->
+            inbox += "$from|$name|$text|${meta.sim}|${meta.gatewayAlert?.id}"
+            true
+        }
         val phCtl = CopyOnWriteArrayList<String>(); val gwCtl = CopyOnWriteArrayList<String>()
         ph.controlHandler = { j, _ -> phCtl += j }
         gw.controlHandler = { j, _ -> gwCtl += j }
@@ -100,7 +103,13 @@ class SecureLinkTest {
             // Text SIM -> phone
             assertTrue(gw.sendMessage("+905551112233", "merhaba", "Ali", TextMeta(sim = 2)))
             repeat(50) { if (inbox.isEmpty()) Thread.sleep(20) }
-            assertEquals("+905551112233|Ali|merhaba|2", inbox.firstOrNull())
+            assertEquals("+905551112233|Ali|merhaba|2|null", inbox.firstOrNull())
+            assertTrue(gw.sendMessage("gateway", "Power disconnected", "SimBridge Gateway",
+                TextMeta(gatewayAlert = GatewayAlertKind.POWER_DISCONNECTED)))
+            assertTrue(gw.sendMessage("gateway", "Old alert", "SimBridge Gateway"))
+            repeat(50) { if (inbox.size < 3) Thread.sleep(20) }
+            assertEquals("gateway|SimBridge Gateway|Power disconnected|null|power-disconnected", inbox.getOrNull(1))
+            assertEquals("gateway|SimBridge Gateway|Old alert|null|null", inbox.getOrNull(2))
 
             // Control messages both ways
             ph.sendControl("""{"op":"status"}""")

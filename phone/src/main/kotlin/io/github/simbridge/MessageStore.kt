@@ -5,6 +5,7 @@ import android.content.Context
 import android.database.Cursor
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
+import io.github.sparkcyf.voicesipagent.sip.GatewayAlertKind
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 
@@ -22,6 +23,7 @@ data class Msg(
     /** MMS attachments as JSON (see [Attachments]); empty for plain texts. */
     val att: String = "",
     val starred: Boolean = false,
+    val gatewayAlert: GatewayAlertKind? = null,
 ) {
     companion object {
         const val RECEIVED = 0
@@ -39,7 +41,7 @@ data class Conversation(val key: String, val address: String, val last: Msg, val
 data class Scheduled(val id: Long, val address: String, val body: String, val at: Long, val sim: Int)
 
 /** Texts relayed by the SIM phone, kept on this phone. A tiny SQLite table; one row per message. */
-class MessageStore(context: Context) : SQLiteOpenHelper(context, "messages.db", null, 4) {
+class MessageStore(context: Context) : SQLiteOpenHelper(context, "messages.db", null, 5) {
     private val _version = MutableStateFlow(0L)
     /** Bumps on every change; UI re-queries when it moves. */
     val version: StateFlow<Long> = _version
@@ -48,7 +50,7 @@ class MessageStore(context: Context) : SQLiteOpenHelper(context, "messages.db", 
         db.execSQL("CREATE TABLE m (id INTEGER PRIMARY KEY AUTOINCREMENT, k TEXT NOT NULL, addr TEXT NOT NULL, " +
             "body TEXT NOT NULL, ts INTEGER NOT NULL, out INTEGER NOT NULL, status INTEGER NOT NULL, rd INTEGER NOT NULL, " +
             "sys INTEGER NOT NULL DEFAULT 0, sim INTEGER NOT NULL DEFAULT 0, att TEXT NOT NULL DEFAULT '', " +
-            "star INTEGER NOT NULL DEFAULT 0)")
+            "star INTEGER NOT NULL DEFAULT 0, gateway_alert TEXT)")
         db.execSQL("CREATE INDEX m_k ON m(k, ts)")
         extraTables(db)
     }
@@ -70,6 +72,7 @@ class MessageStore(context: Context) : SQLiteOpenHelper(context, "messages.db", 
             db.execSQL("ALTER TABLE m ADD COLUMN star INTEGER NOT NULL DEFAULT 0")
             extraTables(db)
         }
+        if (oldVersion < 5) db.execSQL("ALTER TABLE m ADD COLUMN gateway_alert TEXT")
     }
 
     /** Remembers the matching row in Android's SMS database (see [SystemSms]). */
@@ -92,11 +95,12 @@ class MessageStore(context: Context) : SQLiteOpenHelper(context, "messages.db", 
     private fun changed() { _version.value = _version.value + 1 }
 
     fun add(address: String, body: String, outgoing: Boolean, status: Int, time: Long = System.currentTimeMillis(),
-            sim: Int = 0, att: String = "", read: Boolean = outgoing): Long {
+            sim: Int = 0, att: String = "", read: Boolean = outgoing, gatewayAlert: GatewayAlertKind? = null): Long {
         val id = writableDatabase.insert("m", null, ContentValues().apply {
             put("k", keyOf(address)); put("addr", address); put("body", body); put("ts", time)
             put("out", if (outgoing) 1 else 0); put("status", status); put("rd", if (read) 1 else 0)
             put("sim", sim); put("att", att)
+            gatewayAlert?.let { put("gateway_alert", it.id) }
         })
         // A new incoming text brings an archived conversation back to the list.
         if (!outgoing) writableDatabase.execSQL("UPDATE c SET archived=0 WHERE k=?", arrayOf(keyOf(address)))
@@ -256,7 +260,8 @@ class MessageStore(context: Context) : SQLiteOpenHelper(context, "messages.db", 
     }
 
     /** Recent incoming messages of a conversation, for the notification. */
-    fun unreadIn(key: String): List<Msg> = thread(key).filter { !it.read && !it.outgoing }.takeLast(8)
+    fun unreadIn(key: String, include: (Msg) -> Boolean = { true }): List<Msg> =
+        thread(key).filter { !it.read && !it.outgoing && include(it) }.takeLast(8)
 
     private fun Cursor.msg() = Msg(
         id = getLong(getColumnIndexOrThrow("id")),
@@ -270,6 +275,7 @@ class MessageStore(context: Context) : SQLiteOpenHelper(context, "messages.db", 
         sim = getInt(getColumnIndexOrThrow("sim")),
         att = getString(getColumnIndexOrThrow("att")) ?: "",
         starred = getInt(getColumnIndexOrThrow("star")) == 1,
+        gatewayAlert = GatewayAlertKind.fromId(getString(getColumnIndexOrThrow("gateway_alert"))),
     )
 
     companion object {

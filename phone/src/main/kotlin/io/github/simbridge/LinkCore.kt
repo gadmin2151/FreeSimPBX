@@ -8,6 +8,7 @@ import android.net.Uri
 import android.os.Bundle
 import android.telecom.TelecomManager
 import io.github.sparkcyf.voicesipagent.sip.SipAccount
+import io.github.sparkcyf.voicesipagent.sip.GatewayAlertKind
 import io.github.sparkcyf.voicesipagent.sip.SipConfig
 import io.github.sparkcyf.voicesipagent.sip.SipLog
 import io.github.sparkcyf.voicesipagent.sip.SipUserAgent
@@ -211,7 +212,10 @@ class LinkCore(val context: Context) {
         sipLog,
     ).apply {
         setIncomingCallHandler { leg -> onIncomingCall(leg) }
-        incomingMessageHandler = { number, name, text, meta -> onIncomingText(number, name, text, meta.sim ?: 0, meta.ref); true }
+        incomingMessageHandler = { number, name, text, meta ->
+            onIncomingText(number, name, text, meta.sim ?: 0, meta.ref, meta.gatewayAlert)
+            true
+        }
         controlHandler = { json, _ -> control.handle(json) }
         addStatusListener { _, _ -> kick() }
         start()
@@ -289,14 +293,15 @@ class LinkCore(val context: Context) {
     }
 
     /** Also used by adb tests (ControlReceiver op "test-in"). */
-    fun onIncomingText(number: String?, name: String?, text: String, sim: Int = 0, id: String? = null) {
+    fun onIncomingText(number: String?, name: String?, text: String, sim: Int = 0, id: String? = null,
+                       gatewayAlert: GatewayAlertKind? = null) {
         // Same id = a resend of a text that already arrived (its confirmation was lost on the way).
         if (id != null && !seen.add(id)) { Log.i("resent text dropped"); return }
         if (number != "gateway" && prefs.isBlocked(number)) { Log.i("text from a blocked number dropped"); return }
         val address = when {
             number.isNullOrBlank() || number == "sms" -> name ?: "Unknown"
             number == "app" -> name ?: "App"   // a notification forwarded from an app on the SIM phone
-            number == "gateway" -> "SimBridge Gateway"
+            number == "gateway" -> GATEWAY_CONVERSATION
             else -> number
         }
         // The SIM phone resends a text when it got no confirmation, even if the first copy arrived.
@@ -305,14 +310,15 @@ class LinkCore(val context: Context) {
             else Rules.decide(prefs, address, contacts.lookup(address)?.name, text, sim)
         if (rule?.action == Rules.Action.BLOCK) { Log.i("text dropped by a rule"); return }
         val time = System.currentTimeMillis()
-        val msgId = store.add(address, text, outgoing = false, status = Msg.RECEIVED, time = time, sim = sim)
+        val alert = if (number == "gateway") gatewayAlert ?: GatewayAlertKind.OTHER else null
+        val msgId = store.add(address, text, outgoing = false, status = Msg.RECEIVED, time = time, sim = sim, gatewayAlert = alert)
         if (number != "gateway" && number != "app") mirror(msgId, address, text, time, outgoing = false)
         if (prefs.otpCopy) Otp.find(text)?.let { Otp.copy(context, it) }
         val key = MessageStore.keyOf(address)
         when (rule?.action) {
             Rules.Action.ARCHIVE -> { store.setArchived(setOf(key), true); Log.i("text archived (${rule.why})") }
             Rules.Action.SILENT -> notifier.showMessages(key, address, silent = true)
-            else -> notifier.showMessages(key, address)
+            else -> notifier.showMessages(key, address, newGatewayAlert = alert)
         }
     }
 

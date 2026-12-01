@@ -8,6 +8,9 @@ import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.automirrored.filled.Forward
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Schedule
@@ -26,6 +29,7 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.style.TextDecoration
 import io.github.simbridge.R
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import android.Manifest
 import android.content.ClipData
 import android.content.ClipboardManager
@@ -72,6 +76,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
@@ -95,6 +100,7 @@ import androidx.compose.ui.unit.dp
 import io.github.simbridge.LinkCore
 import io.github.simbridge.LinkState
 import io.github.simbridge.Msg
+import io.github.sparkcyf.voicesipagent.sip.GatewayAlertKind
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -117,6 +123,7 @@ fun ChatScreen(core: LinkCore, key: String, address: String, initialDraft: Strin
     }
     var draft by remember(key) { mutableStateOf(initialDraft) }
     var menu by remember { mutableStateOf(false) }
+    var gatewayNotificationSettings by remember(key) { mutableStateOf(false) }
     // Long-press a bubble to select it; then tap others (copy, star, forward, details, delete).
     var picked by remember(key) { mutableStateOf(emptySet<Long>()) }
     var details by remember { mutableStateOf<Msg?>(null) }
@@ -139,6 +146,9 @@ fun ChatScreen(core: LinkCore, key: String, address: String, initialDraft: Strin
     val contact = remember(address) { core.contacts.lookup(address) }
     val name = contact?.name ?: address
     val gateway = isGateway(address)
+    if (gateway && gatewayNotificationSettings) {
+        GatewayNotificationSettings(core, key) { gatewayNotificationSettings = false }
+    }
 
     LaunchedEffect(version, key) {
         msgs = withContext(Dispatchers.IO) { core.store.thread(key) }
@@ -191,6 +201,12 @@ fun ChatScreen(core: LinkCore, key: String, address: String, initialDraft: Strin
                     if (!gateway && !group && address.any { it.isDigit() }) IconButton({ call(ctx, address) }) { Icon(Icons.Filled.Call, stringResource(R.string.call)) }
                     IconButton({ menu = true }) { Icon(Icons.Filled.MoreVert, stringResource(R.string.more)) }
                     DropdownMenu(menu, { menu = false }) {
+                        if (gateway) {
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.gateway_notifications)) },
+                                onClick = { menu = false; gatewayNotificationSettings = true },
+                            )
+                        }
                         DropdownMenuItem(text = { Text(stringResource(R.string.search_chat)) }, onClick = { menu = false; find = "" })
                         DropdownMenuItem(text = { Text(stringResource(R.string.copy_number)) }, onClick = { menu = false; copy(ctx, address) })
                         DropdownMenuItem(text = { Text(stringResource(R.string.delete_conv)) }, onClick = {
@@ -546,3 +562,57 @@ private fun copy(ctx: android.content.Context, text: String) {
 }
 
 fun call(ctx: android.content.Context, number: String) = io.github.simbridge.Telecom.call(ctx, number)
+
+@Composable
+private fun GatewayNotificationSettings(core: LinkCore, key: String, onClose: () -> Unit) {
+    val prefs = core.prefs
+    var enabled by remember { mutableStateOf(prefs.gatewayNotifications) }
+    var categories by remember {
+        mutableStateOf(GatewayAlertKind.entries.associateWith(prefs::gatewayAlertEnabled))
+    }
+    AlertDialog(
+        onDismissRequest = onClose,
+        title = { Text(stringResource(R.string.gateway_notifications)) },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(stringResource(R.string.gateway_notifications_summary))
+                GatewayNotificationSwitch(stringResource(R.string.gateway_notifications_all), enabled, true) {
+                    enabled = it
+                    prefs.gatewayNotifications = it
+                    if (!it) core.notifier.cancel(key)
+                }
+                GatewayAlertKind.entries.forEach { kind ->
+                    val label = when (kind) {
+                        GatewayAlertKind.DAILY_REPORT -> R.string.dash_report
+                        GatewayAlertKind.POWER_DISCONNECTED -> R.string.gateway_notification_power
+                        GatewayAlertKind.LOW_BATTERY -> R.string.gateway_notification_battery
+                        GatewayAlertKind.RESTART -> R.string.gateway_notification_restart
+                        GatewayAlertKind.SHIZUKU -> R.string.gateway_notification_shizuku
+                        GatewayAlertKind.DATA_LIMIT -> R.string.gateway_notification_data_limit
+                        GatewayAlertKind.UPDATE -> R.string.gateway_notification_update
+                        GatewayAlertKind.OTHER -> R.string.gateway_notification_other
+                    }
+                    GatewayNotificationSwitch(stringResource(label), categories.getValue(kind), enabled) {
+                        categories = categories + (kind to it)
+                        prefs.setGatewayAlertEnabled(kind, it)
+                        if (!it) core.notifier.cancel(key)
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClose) { Text(stringResource(R.string.close)) } },
+    )
+}
+
+@Composable
+private fun GatewayNotificationSwitch(title: String, checked: Boolean, enabled: Boolean, onChange: (Boolean) -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().toggleable(checked, enabled = enabled, role = Role.Switch, onValueChange = onChange)
+            .padding(vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Text(title, Modifier.weight(1f))
+        Switch(checked, onCheckedChange = null, enabled = enabled)
+    }
+}

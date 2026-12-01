@@ -11,6 +11,7 @@ import android.net.Uri
 import android.os.BatteryManager
 import android.provider.ContactsContract
 import android.telephony.SmsManager
+import io.github.sparkcyf.voicesipagent.sip.GatewayAlertKind
 
 /** Number -> contact display name on this phone (needs READ_CONTACTS; returns null otherwise). */
 object ContactNames {
@@ -258,26 +259,31 @@ object BatteryInfo {
  * Status alerts to the main phone (as chat messages from "SimBridge Gateway").
  * Queued while no phone is registered and delivered on the next registration.
  */
-class GatewayAlerts(private val send: (String) -> Boolean) {
-    private val queue = ArrayDeque<String>()
+class GatewayAlerts(private val send: (GatewayAlertKind, String) -> Boolean) {
+    private data class Alert(val kind: GatewayAlertKind, val text: String)
+    private val queue = ArrayDeque<Alert>()
     private var lowBatteryWarned = false
     private var lastPlugged: Boolean? = null
     private var shizukuWasUp = false
     private var shizukuDownSince = 0L
     private var shizukuAlerted = false
 
-    @Synchronized fun post(text: String) {
-        if (!send(text)) { queue.addLast(text); while (queue.size > 10) queue.removeFirst() }
+    @Synchronized fun post(kind: GatewayAlertKind, text: String) {
+        if (!send(kind, text)) { queue.addLast(Alert(kind, text)); while (queue.size > 10) queue.removeFirst() }
     }
 
     @Synchronized fun flush() {
-        while (queue.isNotEmpty()) { if (!send(queue.first())) return; queue.removeFirst() }
+        while (queue.isNotEmpty()) {
+            val alert = queue.first()
+            if (!send(alert.kind, alert.text)) return
+            queue.removeFirst()
+        }
     }
 
     /** Call on every Shizuku state change and periodically; [up] = helper connected. */
     @Synchronized fun shizuku(up: Boolean, now: Long) {
         if (up) {
-            if (shizukuAlerted) post("✅ Call bridging is working again (Shizuku is back).")
+            if (shizukuAlerted) post(GatewayAlertKind.SHIZUKU, "✅ Call bridging is working again (Shizuku is back).")
             shizukuAlerted = false; shizukuDownSince = 0; shizukuWasUp = true
         } else {
             if (shizukuDownSince == 0L) shizukuDownSince = now
@@ -285,7 +291,7 @@ class GatewayAlerts(private val send: (String) -> Boolean) {
             val grace = if (shizukuWasUp) 45_000L else 180_000L
             if (!shizukuAlerted && now - shizukuDownSince > grace) {
                 shizukuAlerted = true
-                post("⚠️ Shizuku stopped on the SIM phone — calls can't be bridged. Texts still work. " +
+                post(GatewayAlertKind.SHIZUKU, "⚠️ Shizuku stopped on the SIM phone — calls can't be bridged. Texts still work. " +
                     "It should restart by itself; if not, open Shizuku on the SIM phone and tap Start.")
             }
         }
@@ -293,11 +299,11 @@ class GatewayAlerts(private val send: (String) -> Boolean) {
 
     @Synchronized fun battery(b: BatteryInfo.State?) {
         b ?: return
-        if (lastPlugged == true && !b.charging) post("🔌 The SIM phone was unplugged (battery ${b.percent}%).")
+        if (lastPlugged == true && !b.charging) post(GatewayAlertKind.POWER_DISCONNECTED, "🔌 The SIM phone was unplugged (battery ${b.percent}%).")
         lastPlugged = b.charging
         if (!b.charging && b.percent <= 20 && !lowBatteryWarned) {
             lowBatteryWarned = true
-            post("🪫 SIM phone battery is low (${b.percent}%). Plug it in to keep calls and texts working.")
+            post(GatewayAlertKind.LOW_BATTERY, "🪫 SIM phone battery is low (${b.percent}%). Plug it in to keep calls and texts working.")
         }
         if (b.percent >= 30 || b.charging) lowBatteryWarned = false
     }

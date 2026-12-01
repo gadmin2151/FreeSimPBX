@@ -5,6 +5,7 @@ import android.net.Uri
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
+import io.github.sparkcyf.voicesipagent.sip.GatewayAlertKind
 import java.security.KeyStore
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
@@ -37,6 +38,17 @@ data class PairedGateway(val id: String, val fingerprint: String, val password: 
 
 class Prefs(context: Context) {
     private val p = context.getSharedPreferences("link", Context.MODE_PRIVATE)
+
+    var gatewayNotifications: Boolean
+        get() = p.getBoolean("gateway_notifications", true)
+        set(value) = p.edit().putBoolean("gateway_notifications", value).apply()
+
+    fun gatewayAlertEnabled(kind: GatewayAlertKind): Boolean =
+        p.getBoolean("gateway_notification_${kind.id}", true)
+
+    fun setGatewayAlertEnabled(kind: GatewayAlertKind, enabled: Boolean) {
+        p.edit().putBoolean("gateway_notification_${kind.id}", enabled).apply()
+    }
 
     /** Pairing secrets are encrypted with a key in the Android Keystore (never stored in clear). */
     var paired: PairedGateway?
