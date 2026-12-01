@@ -178,7 +178,12 @@ class LinkCore(val context: Context) {
     private fun publishConnected(u: SipUserAgent, hotspot: Boolean? = null) {
         val host = prefs.lastHost
         val onHotspot = hotspot ?: (host != null && host == discovery.wifiGateway())
-        val s = LinkStatus(LinkState.CONNECTED, host, if (onHotspot) "hotspot" else "Wi-Fi")
+        val network = when {
+            discovery.isVpnAddress(u.tlsClientLocalAddress) -> "VPN"
+            onHotspot -> "hotspot"
+            else -> "Wi-Fi"
+        }
+        val s = LinkStatus(LinkState.CONNECTED, host, network)
         if (_status.value != s) _status.value = s
     }
 

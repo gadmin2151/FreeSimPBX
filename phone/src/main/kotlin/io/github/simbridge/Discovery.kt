@@ -3,12 +3,14 @@ package io.github.simbridge
 import android.content.Context
 import android.net.ConnectivityManager
 import android.net.InetAddresses
+import android.net.LinkProperties
 import android.net.NetworkCapabilities
 import android.net.RouteInfo
 import android.net.nsd.NsdManager
 import android.net.nsd.NsdServiceInfo
 import io.github.sparkcyf.voicesipagent.sip.LanSourceFilter
 import java.net.Inet4Address
+import java.net.InetAddress
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
 
@@ -103,12 +105,20 @@ class Discovery(private val context: Context, private val onChange: () -> Unit) 
     fun canReachOverVpn(host: String): Boolean {
         val address = runCatching { InetAddresses.parseNumericAddress(host) }.getOrNull() ?: return false
         if (address.isLoopbackAddress || !LanSourceFilter.isPrivate(address)) return false
-        val network = cm.activeNetwork ?: return false
-        if (cm.getNetworkCapabilities(network)?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) != true) return false
-        val route = cm.getLinkProperties(network)?.routes
+        val route = activeVpnLinkProperties()?.routes
             ?.filter { it.destination.contains(address) }
             ?.maxByOrNull { it.destination.prefixLength }
         return route?.type == RouteInfo.RTN_UNICAST
+    }
+
+    /** A socket using a VPN address can be distinguished from a direct LAN socket while a VPN is on. */
+    fun isVpnAddress(address: InetAddress?): Boolean =
+        address != null && activeVpnLinkProperties()?.linkAddresses?.any { it.address == address } == true
+
+    private fun activeVpnLinkProperties(): LinkProperties? {
+        val network = cm.activeNetwork ?: return null
+        if (cm.getNetworkCapabilities(network)?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) != true) return null
+        return cm.getLinkProperties(network)
     }
 
     /**
