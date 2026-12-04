@@ -1,5 +1,23 @@
 # Changelog
 
+## SimBridge 2.9.4
+
+Both apps update themselves from 2.9.3 on (Settings > App > Updates).
+
+- **One-way calls on some Qualcomm SIM phones** (#9, e.g. Galaxy A05s): the phone's audio chip
+  refused the official call-audio stream, so the other side heard nothing, and *Direct telephony*
+  worked but echoed your own voice back. With *Cellular audio* on *Automatic*, SimBridge Gateway
+  now checks the audio chip's errors right after a call starts. If it refused the stream, it sends
+  your voice the direct way and keeps the clean caller audio ("hybrid"), within the same call, and
+  remembers it for that phone. If you switched to *Direct telephony*, switch back to *Automatic*.
+  Thanks to @xii69 for the detailed logs.
+- **Tailscale over mobile data** (#15, by @shayu123654): with Wi-Fi off, the main phone connects to
+  the configured remote address when your VPN routes it.
+- **Choose which SIM phone alerts notify you** (#16, by @shayu123654): in the SimBridge Gateway
+  chat, turn off kinds of alerts (unplugged, low battery, restarts, Shizuku, data limit, updates,
+  other). They still appear in the chat.
+- Release checksums are read even when the file has no line breaks.
+
 ## SimBridge 2.9.3
 
 Update both apps by hand once more: from this version on, both update themselves.

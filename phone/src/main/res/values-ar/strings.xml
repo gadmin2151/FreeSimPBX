@@ -571,4 +571,14 @@
     <string name="tr_off">إيقاف</string>
     <string name="tr_voice">نص + صوت</string>
     <string name="translate">ترجمة</string>
+    <string name="gateway_notifications">إشعارات الرسائل</string>
+    <string name="gateway_notifications_summary">تبقى كل الرسائل في هذه المحادثة. اختر ما يُظهر منها إشعارًا على هذا الهاتف.</string>
+    <string name="gateway_notifications_all">السماح بالإشعارات</string>
+    <string name="gateway_notification_power">فصل الشاحن</string>
+    <string name="gateway_notification_battery">البطارية منخفضة</string>
+    <string name="gateway_notification_restart">إعادة التشغيل والتعافي من الأعطال</string>
+    <string name="gateway_notification_shizuku">حالة Shizuku</string>
+    <string name="gateway_notification_data_limit">تنبيهات بيانات الجوال</string>
+    <string name="gateway_notification_update">تحديثات Gateway</string>
+    <string name="gateway_notification_other">تنبيهات أخرى</string>
 </resources>

@@ -574,4 +574,14 @@
     <string name="upd_gw_old">SIM telefon: SimBridge Gateway %1$s, %2$s güncellemesi var</string>
     <string name="upd_gw_now">SIM telefonu şimdi güncelle</string>
     <string name="upd_gw_asked">SIM telefon güncelleniyor…</string>
+    <string name="gateway_notifications">Mesaj bildirimleri</string>
+    <string name="gateway_notifications_summary">Tüm mesajlar bu sohbette kalır. Hangilerinin bu telefonda bildirim göstereceğini seçin.</string>
+    <string name="gateway_notifications_all">Bildirimlere izin ver</string>
+    <string name="gateway_notification_power">Güç bağlantısı kesildi</string>
+    <string name="gateway_notification_battery">Pil zayıf</string>
+    <string name="gateway_notification_restart">Yeniden başlatma ve çökme kurtarma</string>
+    <string name="gateway_notification_shizuku">Shizuku durumu</string>
+    <string name="gateway_notification_data_limit">Mobil veri uyarıları</string>
+    <string name="gateway_notification_update">Gateway güncellemeleri</string>
+    <string name="gateway_notification_other">Diğer uyarılar</string>
 </resources>

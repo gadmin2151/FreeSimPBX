@@ -35,7 +35,10 @@ internal class CallAudioTap(
     private val rate = pcm.sampleRate
     private val frameBytes = pcm.frameBytes
     private lateinit var record: AudioRecord
-    private lateinit var track: AudioTrack
+    @Volatile private lateinit var track: AudioTrack
+    /** Guards [track] while the uplink loop writes and a probe may swap it (hybrid). */
+    private val trackLock = Any()
+    @Volatile private var openedAt = 0L
     private lateinit var local: FileDescriptor
     @Volatile private var running = false
     private var closed = false
@@ -90,6 +93,15 @@ internal class CallAudioTap(
                 }
             }, "tap-mode").apply { isDaemon = true; start() }
             Log.i(TAG, "tap open method=$usedMethod rate=$rate frameBytes=$frameBytes")
+            openedAt = System.currentTimeMillis()
+            // Automatic + redirection: check that the HAL really took the uplink stream. Some HALs
+            // accept the track and then drop every write; switch the uplink to direct if so.
+            if (method == AudioMethod.AUTO && usedMethod.startsWith("redirection") && AudioCapabilities.inspect(ctx).direct) {
+                Thread({
+                    SystemClock.sleep(1500)
+                    if (running && halRefusals() >= 3) swapToDirectTrack("audio HAL refused the redirected uplink")
+                }, "tap-probe").apply { isDaemon = true; start() }
+            }
             return pfd
         } catch (t: Throwable) {
             error = "open at $rate Hz: ${describe(t)}"
@@ -111,6 +123,11 @@ internal class CallAudioTap(
             try {
                 check(capabilities.redirect) { capabilities.detail }
                 openRedirected()
+                // This phone refused the redirected uplink before: go hybrid straight away.
+                if (method == AudioMethod.AUTO && capabilities.direct && HybridMemory.known()) {
+                    runCatching { val t = buildDirectTrack(); track.release(); track = t; usedMethod = "hybrid" }
+                        .onFailure { Log.w(TAG, "hybrid (remembered) failed: ${describe(it)}") }
+                }
                 return
             } catch (t: Throwable) {
                 failures += "official: ${describe(t)}"
@@ -196,28 +213,71 @@ internal class CallAudioTap(
             .also(::setContext).build()
         try {
             check(record.state == AudioRecord.STATE_INITIALIZED) { "VOICE_DOWNLINK record not initialized at $rate Hz" }
-            val minTrack = AudioTrack.getMinBufferSize(rate, AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_16BIT)
-            check(minTrack > 0) { "track buffer size $minTrack at $rate Hz" }
-            track = AudioTrack.Builder()
-                .setAudioAttributes(
-                    AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION)
-                        .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build(),
-                )
-                .setAudioFormat(format(AudioFormat.CHANNEL_OUT_MONO))
-                .setBufferSizeInBytes(maxOf(minTrack, frameBytes * 10))
-                .setTransferMode(AudioTrack.MODE_STREAM).also(::setContext).build()
-            check(track.state == AudioTrack.STATE_INITIALIZED) { "telephony track not initialized at $rate Hz" }
-            val am = ShellEnv.audioManager(ctx)
-            val tx = am.getDevices(AudioManager.GET_DEVICES_OUTPUTS).firstOrNull { it.type == AudioDeviceInfo.TYPE_TELEPHONY }
-            if (tx == null || !track.setPreferredDevice(tx)) {
-                error(if (tx == null) "TYPE_TELEPHONY output unavailable" else "telephony preferred-device request rejected")
-            }
+            track = buildDirectTrack()
         } catch (t: Throwable) {
             record.release()
             if (::track.isInitialized) track.release()
             throw t
         }
     }
+
+    /** A voice-call track routed to the telephony TX device: the uplink path of "Direct telephony". */
+    private fun buildDirectTrack(): AudioTrack {
+        val minTrack = AudioTrack.getMinBufferSize(rate, AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_16BIT)
+        check(minTrack > 0) { "track buffer size $minTrack at $rate Hz" }
+        val t = AudioTrack.Builder()
+            .setAudioAttributes(
+                AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build(),
+            )
+            .setAudioFormat(format(AudioFormat.CHANNEL_OUT_MONO))
+            .setBufferSizeInBytes(maxOf(minTrack, frameBytes * 10))
+            .setTransferMode(AudioTrack.MODE_STREAM).also(::setContext).build()
+        try {
+            check(t.state == AudioTrack.STATE_INITIALIZED) { "telephony track not initialized at $rate Hz" }
+            val am = ShellEnv.audioManager(ctx)
+            val tx = am.getDevices(AudioManager.GET_DEVICES_OUTPUTS).firstOrNull { it.type == AudioDeviceInfo.TYPE_TELEPHONY }
+            if (tx == null || !t.setPreferredDevice(tx)) {
+                error(if (tx == null) "TYPE_TELEPHONY output unavailable" else "telephony preferred-device request rejected")
+            }
+        } catch (e: Throwable) { t.release(); throw e }
+        return t
+    }
+
+    /**
+     * Hybrid: keep the redirected (clean) downlink capture, send the uplink through the direct
+     * telephony track. Some Qualcomm/PAL HALs (e.g. Galaxy A05s) refuse the redirected uplink
+     * stream ("Pal Stream Open Error"), while their direct downlink capture also contains the
+     * injected uplink (the user hears an echo of themselves). Hybrid avoids both.
+     */
+    private fun swapToDirectTrack(why: String): Boolean = runCatching {
+        val fresh = buildDirectTrack()
+        fresh.write(ByteArray(frameBytes * 2), 0, frameBytes * 2, AudioTrack.WRITE_NON_BLOCKING)
+        fresh.play()
+        val old: AudioTrack
+        synchronized(trackLock) { old = track; track = fresh }
+        runCatching { old.pause(); old.flush(); old.stop() }
+        runCatching { old.release() }
+        usedMethod = "hybrid"
+        HybridMemory.remember()
+        Log.i(TAG, "switched uplink to the direct telephony track ($why)")
+        true
+    }.getOrElse { Log.w(TAG, "hybrid switch failed: ${describe(it)}"); false }
+
+    /**
+     * Reads this call's audio HAL errors from the log (the shell user may). Returns how many lines
+     * say the HAL refused to open or write the uplink output stream since [openedAt].
+     */
+    private fun halRefusals(): Int = runCatching {
+        val p = ProcessBuilder("logcat", "-d", "-v", "epoch", "-t", "2000", "AHAL:E", "PAL:E", "*:S").redirectErrorStream(true).start()
+        val out = p.inputStream.bufferedReader().readText()
+        p.waitFor()
+        val since = openedAt / 1000.0
+        out.lineSequence().count { line ->
+            val t = line.trim().substringBefore(' ').toDoubleOrNull() ?: return@count false
+            t >= since && (line.contains("Pal Stream Open Error") || line.contains("failed to open stream") || line.contains("onWriteError"))
+        }
+    }.getOrDefault(0)
 
     private fun setContext(builder: Any) {
         AudioBuilderContext.apply(builder, ctx, Context::class.java) {
@@ -277,7 +337,7 @@ internal class CallAudioTap(
                 if (p > windowUp) windowUp = p
                 var off = 0
                 while (off < n && running) {
-                    val w = track.write(buf, off, n - off, AudioTrack.WRITE_BLOCKING)
+                    val w = synchronized(trackLock) { track.write(buf, off, n - off, AudioTrack.WRITE_BLOCKING) }
                     if (w <= 0) { error = "track write $w at $rate Hz"; running = false; break }
                     off += w
                 }
@@ -342,4 +402,14 @@ internal class CallAudioTap(
         /** Hidden AudioAttributes.USAGE_CALL_ASSISTANT, as used by getCallUplinkInjectionAudioTrack. */
         private const val USAGE_CALL_ASSISTANT = 17
     }
+}
+
+/**
+ * Remembers, across calls and app restarts, that this phone's HAL refuses the redirected uplink,
+ * so Automatic opens hybrid at once. Keyed by the build fingerprint: a system update re-checks.
+ */
+internal object HybridMemory {
+    private val file = java.io.File("/data/local/tmp/simbridge-audio-hybrid")
+    fun known(): Boolean = runCatching { file.readText().trim() == Build.FINGERPRINT }.getOrDefault(false)
+    fun remember() { runCatching { file.writeText(Build.FINGERPRINT) } }
 }
