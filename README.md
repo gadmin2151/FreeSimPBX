@@ -1,5 +1,7 @@
 # SimBridge
 
+[![Support me on Ko-fi](https://img.shields.io/badge/Support%20me-Ko--fi-FF5E5B?logo=ko-fi&logoColor=white&style=for-the-badge)](https://ko-fi.com/ttabouch12)
+
 **Use your phone's SIM on another phone, over Wi-Fi. No root, no server, no cloud.**
 
 SimBridge turns an Android phone that holds a SIM card (the **SIM phone**) into a pocket gateway for a
@@ -468,3 +470,10 @@ for licenses.
 **GPL-2.0-or-later** with the upstream Apache-2.0 linking exception, the same as the project it's
 forked from. See [`LICENSE`](LICENSE). The software comes with **no warranty**. Read the
 [disclaimer](DISCLAIMER.md).
+
+## ☕ Support
+
+This project is free and always will be. If it saved you time, or gave an old device a second life,
+you can buy me a coffee. It's completely optional: stars, bug reports and pull requests help just as much.
+
+<a href="https://ko-fi.com/ttabouch12"><img src="https://ko-fi.com/img/githubbutton_sm.svg" alt="Support me on Ko-fi" height="36"></a>
