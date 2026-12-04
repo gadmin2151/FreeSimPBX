@@ -10,6 +10,7 @@ import android.media.MediaPlayer
 import android.media.RingtoneManager
 import android.net.wifi.WifiManager
 import android.os.Handler
+import io.github.sparkcyf.voicesipagent.sip.GatewayAlertKind
 import android.os.Looper
 import android.os.SystemClock
 import android.os.VibrationEffect
@@ -133,7 +134,7 @@ class GatewayControl(private val app: Context, private val rt: GatewayRuntime) {
             "test-call" -> android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(
                 { rt.testCall("+905550000002") }, o.optInt("delay", 10).coerceIn(0, 60) * 1000L)
             // A main phone asks the SIM phone to update SimBridge Gateway now.
-            "self-update" -> GatewayUpdater.check(app, force = true, privileged = { a, x -> rt.shizuku.service?.let { privilegedRaw(a, x) } }) { rt.alerts.post(it) }
+            "self-update" -> GatewayUpdater.check(app, force = true, privileged = { a, x -> rt.shizuku.service?.let { privilegedRaw(a, x) } }) { rt.alerts.post(GatewayAlertKind.UPDATE, it) }
             "contacts-get" -> rt.worker {
                 val all = ContactNames.everyNumber(app)
                 val parts = all.chunked(300).ifEmpty { listOf(emptyList()) }
@@ -529,7 +530,7 @@ class GatewayControl(private val app: Context, private val rt: GatewayRuntime) {
         if (s.has("dataToday")) lines += "Mobile data today: ${android.text.format.Formatter.formatShortFileSize(app, s.optLong("dataToday"))}, this month ${android.text.format.Formatter.formatShortFileSize(app, s.optLong("dataMonth"))}"
         val kept = runCatching { JSONArray(prefs.getString("queue", "[]")).length() }.getOrDefault(0)
         if (kept > 0) lines += "$kept items waiting for the main phone"
-        rt.alerts.post(lines.joinToString("\n"))
+        rt.alerts.post(GatewayAlertKind.DAILY_REPORT, lines.joinToString("\n"))
     }
 
     // ------------------------------------------------------------ remote screen
@@ -654,7 +655,7 @@ class GatewayControl(private val app: Context, private val rt: GatewayRuntime) {
     /** Every minute: hotspot only when needed, night mode, the monthly data limit. */
     private fun housekeeping() {
         // Once a day: install a newer SimBridge Gateway from GitHub by itself.
-        GatewayUpdater.check(app, force = false, privileged = { a, x -> rt.shizuku.service?.let { privilegedRaw(a, x) } }) { rt.alerts.post(it) }
+        GatewayUpdater.check(app, force = false, privileged = { a, x -> rt.shizuku.service?.let { privilegedRaw(a, x) } }) { rt.alerts.post(GatewayAlertKind.UPDATE, it) }
         BatteryInfo.read(app)?.let { BatteryMeter.sample(app, it.charging) }
         checkInternet()
         // Smart hotspot: off when the main phones reach us some other way and nobody uses it.
@@ -689,8 +690,8 @@ class GatewayControl(private val app: Context, private val rt: GatewayRuntime) {
             val warned = prefs.getInt("data_warned", 0)
             val month0 = prefs.getInt("data_warned_month", -1); val nowMonth = java.util.Calendar.getInstance().get(java.util.Calendar.MONTH)
             if (month0 != nowMonth) prefs.edit().putInt("data_warned", 0).putInt("data_warned_month", nowMonth).apply()
-            if (pct >= 100 && warned < 100) { prefs.edit().putInt("data_warned", 100).apply(); rt.alerts.post("📶 Mobile data limit reached: ${"%.1f".format(month / 1e9)} GB of $limit GB this month.") }
-            else if (pct >= 80 && warned < 80) { prefs.edit().putInt("data_warned", 80).apply(); rt.alerts.post("📶 80 % of your mobile data limit used: ${"%.1f".format(month / 1e9)} GB of $limit GB.") }
+            if (pct >= 100 && warned < 100) { prefs.edit().putInt("data_warned", 100).apply(); rt.alerts.post(GatewayAlertKind.DATA_LIMIT, "📶 Mobile data limit reached: ${"%.1f".format(month / 1e9)} GB of $limit GB this month.") }
+            else if (pct >= 80 && warned < 80) { prefs.edit().putInt("data_warned", 80).apply(); rt.alerts.post(GatewayAlertKind.DATA_LIMIT, "📶 80 % of your mobile data limit used: ${"%.1f".format(month / 1e9)} GB of $limit GB.") }
         }
     }
 
@@ -706,7 +707,7 @@ class GatewayControl(private val app: Context, private val rt: GatewayRuntime) {
         scheduleReport()
         if (prefs.getBoolean("crashed", false)) {
             prefs.edit().putBoolean("crashed", false).apply()
-            rt.alerts.post("♻️ SimBridge on the SIM phone stopped unexpectedly and restarted itself.")
+            rt.alerts.post(GatewayAlertKind.RESTART, "♻️ SimBridge on the SIM phone stopped unexpectedly and restarted itself.")
         }
         watchWifiLoss()
         // After a restart away from every saved place: make sure the main phone can reach us.

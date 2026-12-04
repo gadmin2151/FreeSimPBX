@@ -2,6 +2,7 @@ package io.github.simbridge
 
 import android.content.ContentUris
 import android.content.Context
+import io.github.sparkcyf.voicesipagent.sip.GatewayAlertKind
 import android.net.Uri
 import android.os.Environment
 import android.provider.MediaStore
@@ -67,7 +68,10 @@ object Backup {
                 msgs.forEach { m ->
                     put(JSONObject().put("address", m.address).put("body", m.body).put("time", m.time)
                         .put("out", m.outgoing).put("status", m.status).put("read", m.read).put("sim", m.sim)
-                        .apply { if (m.att.isNotEmpty()) put("att", m.att) })
+                        .apply {
+                            if (m.att.isNotEmpty()) put("att", m.att)
+                            m.gatewayAlert?.let { put("gatewayAlert", it.id) }
+                        })
                 }
             })
         // Picture-message files go in too, or restored chats would show empty bubbles.
@@ -112,7 +116,7 @@ object Backup {
             val address = m.optString("address"); val body = m.optString("body"); val time = m.optLong("time")
             if (address.isEmpty() || !have.add(Triple(MessageStore.keyOf(address), time, body))) continue
             core.store.add(address, body, m.optBoolean("out"), m.optInt("status"), time, m.optInt("sim"), m.optString("att"),
-                read = m.optBoolean("read", true))
+                read = m.optBoolean("read", true), gatewayAlert = GatewayAlertKind.fromId(m.optString("gatewayAlert")))
             added++
         }
         core.blockRulesChanged()

@@ -123,4 +123,4 @@ private fun sameYear(a: Long, b: Long): Boolean =
     Calendar.getInstance().apply { timeInMillis = a }.get(Calendar.YEAR) ==
         Calendar.getInstance().apply { timeInMillis = b }.get(Calendar.YEAR)
 
-fun isGateway(address: String) = address == "SimBridge Gateway"
+fun isGateway(address: String) = address == io.github.simbridge.GATEWAY_CONVERSATION

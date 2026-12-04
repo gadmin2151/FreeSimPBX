@@ -576,4 +576,14 @@
     <string name="upd_gw_old">SIM phone: SimBridge Gateway %1$s, update %2$s available</string>
     <string name="upd_gw_now">Update SIM phone now</string>
     <string name="upd_gw_asked">SIM phone is updating…</string>
+    <string name="gateway_notifications">Message notifications</string>
+    <string name="gateway_notifications_summary">All messages stay in this conversation. Choose which ones notify you on this phone.</string>
+    <string name="gateway_notifications_all">Allow notifications</string>
+    <string name="gateway_notification_power">Power disconnected</string>
+    <string name="gateway_notification_battery">Low battery</string>
+    <string name="gateway_notification_restart">Restart and crash recovery</string>
+    <string name="gateway_notification_shizuku">Shizuku status</string>
+    <string name="gateway_notification_data_limit">Mobile data warnings</string>
+    <string name="gateway_notification_update">Gateway updates</string>
+    <string name="gateway_notification_other">Other alerts</string>
 </resources>

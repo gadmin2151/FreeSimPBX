@@ -576,4 +576,14 @@
     <string name="upd_gw_old">SIM 手机：SimBridge Gateway %1$s，可更新到 %2$s</string>
     <string name="upd_gw_now">立即更新 SIM 手机</string>
     <string name="upd_gw_asked">SIM 手机正在更新…</string>
+    <string name="gateway_notifications">消息通知</string>
+    <string name="gateway_notifications_summary">所有消息都会保留在此对话中。选择哪些消息在本机弹出通知。</string>
+    <string name="gateway_notifications_all">允许通知</string>
+    <string name="gateway_notification_power">电源断开</string>
+    <string name="gateway_notification_battery">低电量</string>
+    <string name="gateway_notification_restart">重启与崩溃恢复</string>
+    <string name="gateway_notification_shizuku">Shizuku 状态</string>
+    <string name="gateway_notification_data_limit">流量预警</string>
+    <string name="gateway_notification_update">Gateway 更新</string>
+    <string name="gateway_notification_other">其他提醒</string>
 </resources>

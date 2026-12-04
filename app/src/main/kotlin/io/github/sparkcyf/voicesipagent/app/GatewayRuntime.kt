@@ -30,6 +30,7 @@ import io.github.sparkcyf.voicesipagent.sip.TlsSettings
 import io.github.sparkcyf.voicesipagent.sip.LanSourceFilter
 import io.github.sparkcyf.voicesipagent.sip.SrtpMode
 import io.github.sparkcyf.voicesipagent.sip.TextMeta
+import io.github.sparkcyf.voicesipagent.sip.GatewayAlertKind
 import io.github.sparkcyf.voicesipagent.sip.media.AudioCodec
 import io.github.sparkcyf.voicesipagent.telephony.CellularEndpoint
 import io.github.sparkcyf.voicesipagent.telephony.CallSnapshot
@@ -145,7 +146,10 @@ class GatewayRuntime private constructor(context: Context) {
     val control by lazy { GatewayControl(app, this) }
 
     // ---- companion features: status alerts, power profile, battery
-    val alerts = GatewayAlerts { text -> (sip as? SipUserAgent)?.sendMessage("gateway", text, app.getString(R.string.app_name)) == true }
+    val alerts = GatewayAlerts { kind, text ->
+        (sip as? SipUserAgent)?.sendMessage("gateway", text, app.getString(R.string.app_name),
+            TextMeta(gatewayAlert = kind)) == true
+    }
     private val powerPrefs = app.getSharedPreferences("companion_power", Context.MODE_PRIVATE)
     private val _companionPower = MutableStateFlow(powerPrefs.getBoolean("on", false))
     val companionPower: StateFlow<Boolean> = _companionPower
@@ -228,7 +232,7 @@ class GatewayRuntime private constructor(context: Context) {
             }
         }
         if (SystemClock.elapsedRealtime() < 15 * 60_000L) {
-            alerts.post("🔄 The SIM phone restarted and SimBridge Gateway is running again.")
+            alerts.post(GatewayAlertKind.RESTART, "🔄 The SIM phone restarted and SimBridge Gateway is running again.")
         }
         shizuku.addListener { state, svc ->
             val detail = shizuku.detail
@@ -995,7 +999,7 @@ class GatewayRuntime private constructor(context: Context) {
                 val warned = prefs.getInt("battery_warned", 100)
                 when {
                     plugged -> if (warned != 100) prefs.edit().putInt("battery_warned", 100).apply()
-                    pct <= 10 && warned > 10 -> { prefs.edit().putInt("battery_warned", 10).apply(); alerts.post("🪫 The SIM phone battery is at $pct %. Plug it in soon, or calls and texts stop.") }
+                    pct <= 10 && warned > 10 -> { prefs.edit().putInt("battery_warned", 10).apply(); alerts.post(GatewayAlertKind.LOW_BATTERY, "🪫 The SIM phone battery is at $pct %. Plug it in soon, or calls and texts stop.") }
                 }
             }
         }, android.content.IntentFilter(android.content.Intent.ACTION_BATTERY_CHANGED))
@@ -1012,7 +1016,7 @@ class GatewayRuntime private constructor(context: Context) {
             AppLog.i("SMS to ${io.github.sparkcyf.voicesipagent.voice.redactNumber(to)}: $detail")
             when {
                 ref != null -> control.smsStatus(ref, if (ok) "sent" else "failed", if (ok) null else detail)
-                !ok -> alerts.post("❌ Your SMS to $to was not sent ($detail).")
+                !ok -> alerts.post(GatewayAlertKind.OTHER, "❌ Your SMS to $to was not sent ($detail).")
             }
         }
     }

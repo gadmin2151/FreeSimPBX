@@ -3,6 +3,7 @@ package io.github.sparkcyf.voicesipagent.app
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import io.github.sparkcyf.voicesipagent.sip.GatewayAlertKind
 
 /**
  * adb-only control (protected by the DUMP permission). Examples:
@@ -64,7 +65,10 @@ class AdbControlReceiver : BroadcastReceiver() {
             "test-call" -> rt.testCall(intent.getStringExtra("from") ?: "+905550000002")
             "legacy-udp" -> rt.setLegacyUdp(intent.getBooleanExtra("on", false))
             "reg-password" -> rt.setRegistrarPassword(intent.getStringExtra("password") ?: "")
-            "alert-test" -> rt.alerts.post(intent.getStringExtra("text") ?: "Test alert from SimBridge Gateway")
+            "alert-test" -> rt.alerts.post(
+                GatewayAlertKind.fromId(intent.getStringExtra("kind")) ?: GatewayAlertKind.OTHER,
+                intent.getStringExtra("text") ?: "Test alert from SimBridge Gateway",
+            )
             else -> AppLog.w("adb control: unknown op '$op'")
         }
     }
