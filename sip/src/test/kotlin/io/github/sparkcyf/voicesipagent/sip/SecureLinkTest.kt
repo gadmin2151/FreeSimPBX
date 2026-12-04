@@ -88,6 +88,8 @@ class SecureLinkTest {
         try {
             ph.start()
             assertTrue("phone registers over TLS", awaitReady(ph, 5000))
+            assertTrue("registered TLS connection exposes its actual source address",
+                ph.tlsClientLocalAddress?.isLoopbackAddress == true)
             assertTrue(awaitReady(gw, 2000))
 
             // Text phone -> SIM (challenged, then accepted)

@@ -44,6 +44,10 @@ class SipUserAgent(
     internal var localIp: String = "0.0.0.0"
         private set
     internal val localPort: Int get() = transport.localPort
+    /** Client mode: source address of the current TLS connection, if connected. */
+    val tlsClientLocalAddress: InetAddress?
+        get() = (if (::transport.isInitialized) transport as? TlsClientTransport else null)?.localAddress
+
     /** Server mode: actual TLS listening port (useful when [TlsSettings.port] is 0). */
     val tlsPort: Int? get() = (if (::transport.isInitialized) transport as? ServerTransport else null)?.tlsPort
     /** Server mode: actual UDP listening port, if UDP is enabled. */

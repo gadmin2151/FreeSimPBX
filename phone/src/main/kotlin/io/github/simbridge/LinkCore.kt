@@ -142,13 +142,18 @@ class LinkCore(val context: Context) {
                 dropUa()
                 notReadySince = 0
             }
-            if (!discovery.onWifi()) {
+            val remoteHost = prefs.remoteHost
+            val candidates = if (discovery.onWifi()) {
+                discovery.candidates(pg.id, pg.tlsPort, prefs.lastHost, remoteHost)
+            } else if (discovery.canReachOverVpn(remoteHost)) {
+                listOf(Candidate(remoteHost, pg.tlsPort, "remote"))
+            } else {
                 _status.value = LinkStatus(LinkState.NO_WIFI, detail = "Connect to home Wi-Fi or the SIM phone's hotspot")
                 waitKick(30_000); continue
             }
             _status.value = LinkStatus(LinkState.SEARCHING, detail = "Looking for your SIM phone…")
             val gw = discovery.wifiGateway()
-            for (c in discovery.candidates(pg.id, pg.tlsPort, prefs.lastHost, prefs.remoteHost)) {
+            for (c in candidates) {
                 val u = newUa(c.host, c.port, pg)
                 if (awaitReady(u, 7_000)) {
                     ua = u
@@ -173,7 +178,12 @@ class LinkCore(val context: Context) {
     private fun publishConnected(u: SipUserAgent, hotspot: Boolean? = null) {
         val host = prefs.lastHost
         val onHotspot = hotspot ?: (host != null && host == discovery.wifiGateway())
-        val s = LinkStatus(LinkState.CONNECTED, host, if (onHotspot) "hotspot" else "Wi-Fi")
+        val network = when {
+            discovery.isVpnAddress(u.tlsClientLocalAddress) -> "VPN"
+            onHotspot -> "hotspot"
+            else -> "Wi-Fi"
+        }
+        val s = LinkStatus(LinkState.CONNECTED, host, network)
         if (_status.value != s) _status.value = s
     }
 
