@@ -1,0 +1,27 @@
+name: Release APKs (unsigned)
+
+# Builds the three release APKs without signing them. The maintainer signs them with the
+# release key outside GitHub (the key is never stored here) and publishes the release.
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v4
+      - run: ./gradlew :app:assembleRelease :phone:assembleFullRelease :phone:assembleFossRelease
+      - uses: actions/upload-artifact@v4
+        with:
+          name: unsigned-release-apks
+          path: |
+            app/build/outputs/apk/release/*.apk
+            phone/build/outputs/apk/*/release/*.apk
+          retention-days: 7
