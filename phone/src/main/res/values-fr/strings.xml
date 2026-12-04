@@ -571,4 +571,14 @@
     <string name="tr_off">Désactivé</string>
     <string name="tr_voice">Sous-titres + voix</string>
     <string name="translate">Traduire</string>
+    <string name="gateway_notifications">Notifications des messages</string>
+    <string name="gateway_notifications_summary">Tous les messages restent dans cette conversation. Choisissez ceux qui vous avertissent sur ce téléphone.</string>
+    <string name="gateway_notifications_all">Autoriser les notifications</string>
+    <string name="gateway_notification_power">Alimentation débranchée</string>
+    <string name="gateway_notification_battery">Batterie faible</string>
+    <string name="gateway_notification_restart">Redémarrages et reprise après plantage</string>
+    <string name="gateway_notification_shizuku">État de Shizuku</string>
+    <string name="gateway_notification_data_limit">Alertes de données mobiles</string>
+    <string name="gateway_notification_update">Mises à jour du Gateway</string>
+    <string name="gateway_notification_other">Autres alertes</string>
 </resources>

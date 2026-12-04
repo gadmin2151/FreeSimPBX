@@ -571,4 +571,14 @@
     <string name="tr_off">خاموش</string>
     <string name="tr_voice">زیرنویس + صدا</string>
     <string name="translate">ترجمه</string>
+    <string name="gateway_notifications">اعلان پیام‌ها</string>
+    <string name="gateway_notifications_summary">همه پیام‌ها در این گفتگو می‌مانند. انتخاب کنید کدام‌ها روی این گوشی اعلان بدهند.</string>
+    <string name="gateway_notifications_all">اجازه اعلان</string>
+    <string name="gateway_notification_power">قطع شارژر</string>
+    <string name="gateway_notification_battery">باتری کم</string>
+    <string name="gateway_notification_restart">راه‌اندازی دوباره و بازیابی پس از خرابی</string>
+    <string name="gateway_notification_shizuku">وضعیت Shizuku</string>
+    <string name="gateway_notification_data_limit">هشدارهای داده همراه</string>
+    <string name="gateway_notification_update">به‌روزرسانی‌های Gateway</string>
+    <string name="gateway_notification_other">هشدارهای دیگر</string>
 </resources>

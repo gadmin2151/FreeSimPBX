@@ -571,4 +571,14 @@
     <string name="tr_off">Выкл.</string>
     <string name="tr_voice">Субтитры + голос</string>
     <string name="translate">Перевести</string>
+    <string name="gateway_notifications">Уведомления о сообщениях</string>
+    <string name="gateway_notifications_summary">Все сообщения остаются в этом чате. Выберите, о каких уведомлять на этом телефоне.</string>
+    <string name="gateway_notifications_all">Разрешить уведомления</string>
+    <string name="gateway_notification_power">Питание отключено</string>
+    <string name="gateway_notification_battery">Низкий заряд</string>
+    <string name="gateway_notification_restart">Перезапуски и восстановление после сбоев</string>
+    <string name="gateway_notification_shizuku">Состояние Shizuku</string>
+    <string name="gateway_notification_data_limit">Предупреждения о мобильных данных</string>
+    <string name="gateway_notification_update">Обновления Gateway</string>
+    <string name="gateway_notification_other">Другие оповещения</string>
 </resources>

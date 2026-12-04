@@ -33,3 +33,15 @@ jobs:
         with:
           name: simbridge-phone-debug
           path: phone/build/outputs/apk/**/*.apk
+
+  gateway-compile:
+    # Compiles the gateway app and its Shizuku helper (Kotlin only; the release APK is built locally).
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v4
+      - run: ./gradlew :privileged:compileDebugKotlin :telephony:compileDebugKotlin :app:compileDebugKotlin
