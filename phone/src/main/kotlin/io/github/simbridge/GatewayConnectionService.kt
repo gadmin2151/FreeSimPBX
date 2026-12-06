@@ -83,11 +83,13 @@ class GatewayConnection(private val core: LinkCore, private val leg: CallLeg, pr
     /** Live translation of this call, for CaptionActivity's mode buttons. */
     val translator get() = audio.translator
 
+    /** Main thread. Safe to call again: does nothing once translation runs for this call. */
     private fun startTranslator() {
         if (audio.translator != null) return
-        val f = leg.media?.format ?: return
+        val f = leg.media?.format ?: return Log.i("translate: waiting for call audio before starting")
         Captions.clear()
         audio.translator = CallTranslator(core.context, core.prefs, f.sampleRate, f.frameSamples)
+            .also { it.early = leg.state != LegState.CONNECTED }
         if (core.prefs.captionBubble) bubble = CaptionBubble(core.context).also { it.show() }
         // The bubble can't draw over the lock screen: the call notification carries the newest
         // line too, and its Translate button opens the captions page over the lock screen.
@@ -102,6 +104,8 @@ class GatewayConnection(private val core: LinkCore, private val leg: CallLeg, pr
         }
     }
     private var bubble: CaptionBubble? = null
+    /** Operator messages before an outgoing call is answered. */
+    private val early = EarlyAudio({ audio.translator }) { stopRingback() }
 
     /** Starts recording both sides to Recordings/SimBridge (Record button or auto-record). */
     @Synchronized fun startRecording() {
@@ -174,6 +178,8 @@ class GatewayConnection(private val core: LinkCore, private val leg: CallLeg, pr
                         core.onCallActive()
                         // Take the microphone first (if the service started without it), then open audio.
                         android.os.Handler(android.os.Looper.getMainLooper()).post {
+                            early.stop()
+                            audio.translator?.early = false
                             LinkService.onCallActive()
                             leg.media?.let(audio::start)
                             startTranslator()
@@ -195,9 +201,18 @@ class GatewayConnection(private val core: LinkCore, private val leg: CallLeg, pr
                 }
             }
             override fun onMediaChanged(leg: CallLeg, media: MediaPort?) {
+                if (media != null && !incoming && leg.state < LegState.CONNECTED) {
+                    // The SIM phone passes on what plays before answer (operator messages): listen and caption.
+                    early.start(media)
+                    android.os.Handler(android.os.Looper.getMainLooper()).post { if (!done) startTranslator() }
+                    return
+                }
                 if (media != null && leg.state == LegState.CONNECTED) {
                     if (!boosted) { boosted = true; WifiBoost.acquire(core.context) }
                     audio.start(media)
+                    // Call audio can arrive just after the call connects: start translation (and its
+                    // floating button) then, or it never appears for this call.
+                    android.os.Handler(android.os.Looper.getMainLooper()).post { if (!done) startTranslator() }
                 }
             }
         })
@@ -260,7 +275,7 @@ class GatewayConnection(private val core: LinkCore, private val leg: CallLeg, pr
                 Thread { Transcripts.save(core.context, who, num, start.takeIf { it > 0 } ?: System.currentTimeMillis(), snap) }.start()
             }
         }
-        Thread { audio.stop(); audio.translator?.close(); audio.translator = null }.start()
+        Thread { early.stop(); audio.stop(); audio.translator?.close(); audio.translator = null }.start()
         core.legs.remove(leg.id)
         setDisconnected(dc)
         destroy()

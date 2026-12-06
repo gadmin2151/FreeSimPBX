@@ -14,8 +14,8 @@ android {
         applicationId = "io.github.simbridge"
         minSdk = 34
         targetSdk = 36
-        versionCode = 304
-        versionName = "2.9.4"
+        versionCode = 310
+        versionName = "2.10.0"
     }
     // Same signing source as the gateway app: a git-ignored signing.properties in the project root.
     val localSigning = Properties().apply {
@@ -35,7 +35,7 @@ android {
             optimization {
                 enable = true
             }
-            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }
     }
     lint {
@@ -62,10 +62,17 @@ android {
         create("foss") {
             dimension = "store"
             buildConfigField("boolean", "UPDATE_CHECK_DEFAULT", "false")
+            // The voice filter's ONNX runtime ships a native lib per ABI: keep only phones and tablets.
+            ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
         }
     }
+    // JVM unit tests for the translation logic; android.util.Log calls return defaults there.
+    testOptions { unitTests.isReturnDefaultValues = true }
     packaging {
         resources.excludes += "META-INF/*.kotlin_module"
+        // Store native libraries compressed: the APK downloads about half as big (ONNX Runtime and
+        // ML Kit libraries shrink ~60%); Android unpacks them once at install.
+        jniLibs.useLegacyPackaging = true
     }
 }
 
@@ -79,6 +86,11 @@ dependencies {
     implementation(libs.androidx.compose.material3)
     implementation("androidx.compose.material:material-icons-extended:1.7.8")
     implementation(libs.kotlinx.coroutines.android)
+    testImplementation(libs.junit)
+    // Voice filter: runs the Silero speech detector (MIT) on the phone.
+    implementation("com.microsoft.onnxruntime:onnxruntime-android:1.20.0")
+    // WebSocket for Gemini Live Translate.
+    implementation("com.squareup.okhttp3:okhttp:4.12.0")
     // QR scanning for pairing via Google Play services (no camera permission needed).
     "fullImplementation"("com.google.android.gms:play-services-code-scanner:16.1.0")
     // On-device Turkish/English translation for call captions (offline fallback).

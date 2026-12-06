@@ -26,15 +26,20 @@ import java.io.FileDescriptor
  */
 internal class CallAudioTap(
     private val ctx: Context,
-    private val method: Int,
+    /** An [AudioMethod] value, plus [AudioMethod.EARLY_FLAG] while the call is still dialing. */
+    methodFlags: Int,
     sampleRate: Int,
     /** Runs once when the tap shuts down, from whichever thread closed it. */
     private val onClosed: () -> Unit,
 ) {
+    private val method = methodFlags and 0xFF
+    /** Early media (outgoing call still dialing): no HAL or silence probes, which assume an answered call. */
+    private val early = (methodFlags and AudioMethod.EARLY_FLAG) != 0
     private val pcm = PcmFormat(sampleRate)
     private val rate = pcm.sampleRate
     private val frameBytes = pcm.frameBytes
-    private lateinit var record: AudioRecord
+    /** Swapped by the silence probe (Automatic), so the downlink loop re-reads it every frame. */
+    @Volatile private lateinit var record: AudioRecord
     @Volatile private lateinit var track: AudioTrack
     /** Guards [track] while the uplink loop writes and a probe may swap it (hybrid). */
     private val trackLock = Any()
@@ -92,14 +97,19 @@ internal class CallAudioTap(
                     }
                 }
             }, "tap-mode").apply { isDaemon = true; start() }
-            Log.i(TAG, "tap open method=$usedMethod rate=$rate frameBytes=$frameBytes")
+            Log.i(TAG, "tap open method=$usedMethod rate=$rate frameBytes=$frameBytes${if (early) " (early media)" else ""}")
             openedAt = System.currentTimeMillis()
             // Automatic + redirection: check that the HAL really took the uplink stream. Some HALs
             // accept the track and then drop every write; switch the uplink to direct if so.
-            if (method == AudioMethod.AUTO && usedMethod.startsWith("redirection") && AudioCapabilities.inspect(ctx).direct) {
+            if (!early && method == AudioMethod.AUTO && usedMethod.startsWith("redirection") && AudioCapabilities.inspect(ctx).direct) {
                 Thread({
                     SystemClock.sleep(1500)
                     if (running && halRefusals() >= 3) swapToDirectTrack("audio HAL refused the redirected uplink")
+                    // Some HALs (seen on a Galaxy A52) accept the redirected streams but deliver pure
+                    // digital silence: both sides hear nothing. A real call always carries some line
+                    // or comfort noise, so 4 s of near-zero samples means the capture is dead.
+                    SystemClock.sleep(2500)
+                    if (running && downFrames > 100 && downPeak < SILENT_PEAK) swapToDirect("the redirected downlink is silent (peak $downPeak)")
                 }, "tap-probe").apply { isDaemon = true; start() }
             }
             return pfd
@@ -117,7 +127,10 @@ internal class CallAudioTap(
         check(isCellularMode(audioManager.mode)) { "not in a cellular call: audio mode=${audioManager.mode}" }
         val capabilities = AudioCapabilities.inspect(ctx)
         val failures = ArrayList<String>()
-        if (method == AudioMethod.AUTO || method == AudioMethod.OFFICIAL) {
+        // Automatic found the redirected streams silent on this phone before: open direct at once.
+        val skipRedirect = method == AudioMethod.AUTO && capabilities.direct && DirectMemory.known()
+        if (skipRedirect) failures += "official: skipped, silent on this phone before"
+        if (!skipRedirect && (method == AudioMethod.AUTO || method == AudioMethod.OFFICIAL)) {
             // Use the framework helpers when process attribution matches the helper identity;
             // otherwise construct equivalent objects with the explicit attributed context.
             try {
@@ -206,19 +219,48 @@ internal class CallAudioTap(
     /** AirSIM-style fallback for devices without the official interception API. */
     @SuppressLint("MissingPermission")
     private fun openLegacy() {
-        val minRec = AudioRecord.getMinBufferSize(rate, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
-        check(minRec > 0) { "record buffer size $minRec at $rate Hz" }
-        record = AudioRecord.Builder().setAudioSource(MediaRecorder.AudioSource.VOICE_DOWNLINK)
-            .setAudioFormat(format(AudioFormat.CHANNEL_IN_MONO)).setBufferSizeInBytes(maxOf(minRec, frameBytes * 10))
-            .also(::setContext).build()
+        record = buildDirectRecord()
         try {
-            check(record.state == AudioRecord.STATE_INITIALIZED) { "VOICE_DOWNLINK record not initialized at $rate Hz" }
             track = buildDirectTrack()
         } catch (t: Throwable) {
             record.release()
             if (::track.isInitialized) track.release()
             throw t
         }
+    }
+
+    /** The caller's audio straight from the voice-call downlink: the record half of "Direct telephony". */
+    @SuppressLint("MissingPermission")
+    private fun buildDirectRecord(): AudioRecord {
+        val minRec = AudioRecord.getMinBufferSize(rate, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
+        check(minRec > 0) { "record buffer size $minRec at $rate Hz" }
+        val r = AudioRecord.Builder().setAudioSource(MediaRecorder.AudioSource.VOICE_DOWNLINK)
+            .setAudioFormat(format(AudioFormat.CHANNEL_IN_MONO)).setBufferSizeInBytes(maxOf(minRec, frameBytes * 10))
+            .also(::setContext).build()
+        if (r.state != AudioRecord.STATE_INITIALIZED) { r.release(); error("VOICE_DOWNLINK record not initialized at $rate Hz") }
+        return r
+    }
+
+    /**
+     * Automatic, mid-call: both redirected streams are dead on this phone, so move the whole call
+     * to Direct telephony (record and track) and remember it for this phone's build.
+     */
+    private fun swapToDirect(why: String) {
+        val ok = runCatching {
+            val fresh = buildDirectRecord()
+            fresh.startRecording()
+            check(fresh.recordingState == AudioRecord.RECORDSTATE_RECORDING) { "direct record did not start" }
+            val old = record
+            record = fresh    // the downlink loop sees the new record before the old one stops
+            runCatching { old.stop() }
+            runCatching { old.release() }
+            true
+        }.getOrElse { Log.w(TAG, "direct downlink switch failed: ${describe(it)}"); false }
+        if (!ok) return
+        if (usedMethod != "hybrid") swapToDirectTrack(why, rememberHybrid = false)
+        usedMethod = "direct-auto"
+        DirectMemory.remember()
+        Log.i(TAG, "switched the call to direct telephony ($why)")
     }
 
     /** A voice-call track routed to the telephony TX device: the uplink path of "Direct telephony". */
@@ -250,7 +292,7 @@ internal class CallAudioTap(
      * stream ("Pal Stream Open Error"), while their direct downlink capture also contains the
      * injected uplink (the user hears an echo of themselves). Hybrid avoids both.
      */
-    private fun swapToDirectTrack(why: String): Boolean = runCatching {
+    private fun swapToDirectTrack(why: String, rememberHybrid: Boolean = true): Boolean = runCatching {
         val fresh = buildDirectTrack()
         fresh.write(ByteArray(frameBytes * 2), 0, frameBytes * 2, AudioTrack.WRITE_NON_BLOCKING)
         fresh.play()
@@ -259,7 +301,7 @@ internal class CallAudioTap(
         runCatching { old.pause(); old.flush(); old.stop() }
         runCatching { old.release() }
         usedMethod = "hybrid"
-        HybridMemory.remember()
+        if (rememberHybrid) HybridMemory.remember()
         Log.i(TAG, "switched uplink to the direct telephony track ($why)")
         true
     }.getOrElse { Log.w(TAG, "hybrid switch failed: ${describe(it)}"); false }
@@ -298,8 +340,12 @@ internal class CallAudioTap(
         try {
             var offset = 0
             while (running) {
-                val n = record.read(buf, offset, frameBytes - offset, AudioRecord.READ_BLOCKING)
-                if (n <= 0) { error = "record read $n at $rate Hz"; break }
+                val r = record
+                val n = r.read(buf, offset, frameBytes - offset, AudioRecord.READ_BLOCKING)
+                if (n <= 0) {
+                    if (running && r !== record) { offset = 0; continue }   // swapped to direct mid-read
+                    error = "record read $n at $rate Hz"; break
+                }
                 offset += n
                 if (offset < frameBytes) continue
                 offset = 0
@@ -399,6 +445,8 @@ internal class CallAudioTap(
     companion object {
         private const val TAG = "VsaTap"
         private const val VOICE_THRESHOLD = 300
+        /** Below this for the first 4 s, the downlink capture delivers no audio at all. */
+        private const val SILENT_PEAK = 24
         /** Hidden AudioAttributes.USAGE_CALL_ASSISTANT, as used by getCallUplinkInjectionAudioTrack. */
         private const val USAGE_CALL_ASSISTANT = 17
     }
@@ -410,6 +458,13 @@ internal class CallAudioTap(
  */
 internal object HybridMemory {
     private val file = java.io.File("/data/local/tmp/simbridge-audio-hybrid")
+    fun known(): Boolean = runCatching { file.readText().trim() == Build.FINGERPRINT }.getOrDefault(false)
+    fun remember() { runCatching { file.writeText(Build.FINGERPRINT) } }
+}
+
+/** Like [HybridMemory], for phones whose redirected streams are silent: Automatic opens Direct telephony at once. */
+internal object DirectMemory {
+    private val file = java.io.File("/data/local/tmp/simbridge-audio-direct")
     fun known(): Boolean = runCatching { file.readText().trim() == Build.FINGERPRINT }.getOrDefault(false)
     fun remember() { runCatching { file.writeText(Build.FINGERPRINT) } }
 }
