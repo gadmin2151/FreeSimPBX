@@ -5,13 +5,16 @@ import android.app.KeyguardManager
 import android.app.role.RoleManager
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.provider.Settings
+import android.net.Uri
 import android.os.Build
+import android.provider.Settings
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.result.contract.ActivityResultContracts
 import io.github.sparkcyf.voicesipagent.privileged.CallAccess
 import rikka.shizuku.Shizuku
+
+internal val phoneRuntimePermissions = listOf(Manifest.permission.CALL_PHONE, Manifest.permission.READ_PHONE_STATE)
 
 /** Role acquisition is confined to explicit UI actions. */
 abstract class DialerRoleActivity : ComponentActivity() {
@@ -26,26 +29,72 @@ abstract class DialerRoleActivity : ComponentActivity() {
         })
         GatewayRuntime.get(this).refreshCallAccess()
     }
-    private val voicePermissions = listOf(Manifest.permission.CALL_PHONE, Manifest.permission.READ_PHONE_STATE)
-    private val permissionRequest = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
-        if (voicePermissions.all(::hasPermission)) {
-            enableGateway()
-        } else {
-            val detail = getString(R.string.voice_permissions_required)
-            message(detail)
-            Toast.makeText(this, detail, Toast.LENGTH_LONG).show()
-        }
+    private val permissionHistory by lazy { getSharedPreferences("permission_requests", MODE_PRIVATE) }
+    private val enableRequest = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+        phoneRequestResult(it, enableOnGrant = true)
+    }
+    private val phoneRequest = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+        phoneRequestResult(it, enableOnGrant = false)
+    }
+    private val notificationRequest = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+        rememberAnsweredPermissions(it)
+        GatewayRuntime.get(this).retrySetup()
     }
 
     protected fun setTakeoverFromUi(on: Boolean) = afterUnlock {
         if (!on) {
             GatewayRuntime.get(this).setTakeover(false)
         } else {
-            val missing = (voicePermissions + Manifest.permission.POST_NOTIFICATIONS)
-                .filterNot(::hasPermission)
-            if (missing.isEmpty()) enableGateway()
-            else permissionRequest.launch(missing.toTypedArray())
+            ensurePhoneAccess(enableOnGrant = true)
         }
+    }
+
+    protected fun requestPhoneAccess() = afterUnlock { ensurePhoneAccess(enableOnGrant = false) }
+
+    protected fun requestNotificationAccess() = afterUnlock {
+        val permission = Manifest.permission.POST_NOTIFICATIONS
+        if (hasPermission(permission) || needsPermissionSettings(permission)) {
+            val settings = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
+            if (runCatching { startActivity(settings) }.isFailure) openPermissionSettings()
+        } else {
+            notificationRequest.launch(arrayOf(permission))
+        }
+    }
+
+    private fun ensurePhoneAccess(enableOnGrant: Boolean) {
+        val missing = phoneRuntimePermissions.filterNot(::hasPermission)
+        when {
+            missing.isEmpty() -> if (enableOnGrant) enableGateway() else GatewayRuntime.get(this).retrySetup()
+            missing.all(::needsPermissionSettings) -> openPermissionSettings()
+            enableOnGrant -> enableRequest.launch(missing.toTypedArray())
+            else -> phoneRequest.launch(missing.toTypedArray())
+        }
+    }
+
+    private fun phoneRequestResult(answer: Map<String, Boolean>, enableOnGrant: Boolean) {
+        rememberAnsweredPermissions(answer)
+        GatewayRuntime.get(this).retrySetup()
+        if (phoneRuntimePermissions.all(::hasPermission)) {
+            if (enableOnGrant) enableGateway()
+        } else if (answer.isNotEmpty()) {
+            val detail = getString(R.string.voice_permissions_required)
+            message(detail)
+            Toast.makeText(this, detail, Toast.LENGTH_LONG).show()
+        }
+    }
+
+    private fun rememberAnsweredPermissions(answer: Map<String, Boolean>) {
+        if (answer.isEmpty()) return
+        val update = permissionHistory.edit()
+        answer.forEach { (permission, granted) -> update.putBoolean(permission, !granted) }
+        update.apply()
+    }
+
+    private fun needsPermissionSettings(permission: String): Boolean =
+        permissionHistory.getBoolean(permission, false) && !shouldShowRequestPermissionRationale(permission)
+
+    private fun openPermissionSettings() {
+        startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null)))
     }
 
     private fun hasPermission(permission: String) =

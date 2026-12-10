@@ -77,10 +77,11 @@ class GatewayService : Service() {
         if (statusJob == null) {
             val nm = getSystemService(NotificationManager::class.java)
             statusJob = scope.launch {
-                runtime.health.map { it.needsForegroundService to summary(it, runtime.settings) }.distinctUntilChanged().collect { (needed, text) ->
+                runtime.health.map { Triple(it.needsForegroundService, it.notificationsEnabled, summary(it, runtime.settings)) }
+                    .distinctUntilChanged().collect { (needed, notificationsEnabled, text) ->
                     // The runtime owns service start/stop. A queued off snapshot must not stop
                     // a service after the user has already switched the gateway back on.
-                    if (needed) nm.notify(NOTIFICATION_ID, build(text))
+                    if (needed && notificationsEnabled) nm.notify(NOTIFICATION_ID, build(text))
                 }
             }
         }
@@ -138,9 +139,9 @@ class GatewayService : Service() {
         h.session != null -> getString(R.string.notification_cell_active)
         !h.takeover && h.holdsDialer -> getString(R.string.notification_dialer_still_default)
         !h.takeover -> getString(R.string.notification_takeover_off)
-        !hasPhonePermissions(this) -> getString(R.string.gateway_phone_permission_missing)
+        !h.phonePermissionGranted -> getString(R.string.gateway_phone_permission_missing)
         h.shizuku != State.CONNECTED -> getString(shizukuStatus(h.shizuku))
-        !h.callAccessReady -> getString(callStatus(this, h, settings))
+        !h.callAccessReady -> getString(callStatus(h, settings))
         !h.audioReady -> getString(audioStatus(h, settings))
         h.loopbackTest -> getString(R.string.notification_loopback)
         !h.sip.ready -> getString(R.string.notification_sip, getString(sipStatus(h, settings)))

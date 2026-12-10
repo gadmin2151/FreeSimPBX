@@ -28,12 +28,13 @@ class MainActivity : DialerRoleActivity() {
                 }
                 BackHandler(enabled = page != GatewayPage.Console || tab != PbxTab.Overview, onBack = back)
                 when (page) {
-                    GatewayPage.Console -> ModernScreen(runtime, tab, { tab = it }, ::setTakeoverFromUi) {
+                    GatewayPage.Console -> ModernScreen(runtime, tab, { tab = it }, ::setTakeoverFromUi, ::requestPhoneAccess) {
                         page = GatewayPage.Settings
                     }
                     GatewayPage.Settings -> GatewaySettingsScreen(
                         runtime, message, back, { page = GatewayPage.About },
                         ::requestDialer, ::switchDialer, ::chooseDialerInSettings, ::cancelDialerChange,
+                        requestPhoneAccess = ::requestPhoneAccess, requestNotificationAccess = ::requestNotificationAccess,
                     )
                     GatewayPage.About -> GatewayAboutScreen(back)
                 }

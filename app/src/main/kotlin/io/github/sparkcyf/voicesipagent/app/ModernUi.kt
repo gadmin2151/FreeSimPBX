@@ -47,6 +47,7 @@ import androidx.compose.material.icons.automirrored.rounded.VolumeOff
 import androidx.compose.material.icons.rounded.Wifi
 import androidx.compose.material.icons.rounded.WifiTethering
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material.icons.rounded.QrCode2
 import androidx.compose.material3.AlertDialog
@@ -183,6 +184,7 @@ internal fun ModernScreen(
     tab: PbxTab,
     onTab: (PbxTab) -> Unit,
     setTakeover: (Boolean) -> Unit,
+    requestPhoneAccess: () -> Unit,
     openAdvanced: () -> Unit,
 ) {
     val health by rt.health.collectAsState()
@@ -242,7 +244,7 @@ internal fun ModernScreen(
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 when (tab) {
-                    PbxTab.Overview -> overview(rt, health, settings, setTakeover)
+                    PbxTab.Overview -> overview(rt, health, settings, setTakeover, requestPhoneAccess)
                     PbxTab.Extensions -> {
                         item { PageHeading(R.string.pbx_extensions, R.string.pbx_extensions_intro) }
                         if (settings.serverMode) {
@@ -271,8 +273,9 @@ internal fun ModernScreen(
     }
 }
 
-private fun LazyListScope.overview(rt: GatewayRuntime, health: HealthState, settings: GatewaySettings, setTakeover: (Boolean) -> Unit) {
-    item { HeroCard(health, settings, setTakeover) }
+private fun LazyListScope.overview(rt: GatewayRuntime, health: HealthState, settings: GatewaySettings,
+    setTakeover: (Boolean) -> Unit, requestPhoneAccess: () -> Unit) {
+    item { HeroCard(health, settings, setTakeover, requestPhoneAccess) }
     item { GatewayChecks(rt, health, settings) }
     item { LocalAudioCard(rt, settings.muteEarpiece) }
 }
@@ -289,17 +292,18 @@ private fun PageHeading(title: Int, detail: Int? = null) {
 }
 
 @Composable
-private fun HeroCard(h: HealthState, settings: GatewaySettings, setTakeover: (Boolean) -> Unit) {
-    val context = LocalContext.current
-    val ready = settings.takeover && h.cellularReady && h.sip.ready && !h.loopbackTest &&
+private fun HeroCard(h: HealthState, settings: GatewaySettings, setTakeover: (Boolean) -> Unit, requestPhoneAccess: () -> Unit) {
+    val missingPhoneAccess = settings.takeover && !h.phonePermissionGranted
+    val ready = settings.takeover && h.phonePermissionGranted && h.cellularReady && h.sip.ready && !h.loopbackTest &&
         !h.takeoverOnPending && !h.takeoverOffPending
     val title = when {
         h.takeoverOffPending -> R.string.turning_off
         h.takeoverOnPending -> R.string.turning_on
         !settings.takeover -> R.string.pbx_bridge_off
+        missingPhoneAccess -> R.string.gateway_phone_permission_missing
         ready -> R.string.pbx_bridge_ready
         h.shizuku != ShizukuConnector.State.CONNECTED -> shizukuStatus(h.shizuku)
-        !h.callAccessReady -> callStatus(context, h, settings)
+        !h.callAccessReady -> callStatus(h, settings)
         !h.audioReady -> audioStatus(h, settings)
         h.loopbackTest -> R.string.gateway_echo_test
         !h.sip.ready -> R.string.pbx_waiting_sip
@@ -308,6 +312,7 @@ private fun HeroCard(h: HealthState, settings: GatewaySettings, setTakeover: (Bo
     val detail = when {
         h.takeoverOffPending || h.takeoverOnPending -> null
         !settings.takeover -> stringResource(R.string.calls_stay)
+        missingPhoneAccess -> stringResource(R.string.gateway_phone_permission_hint)
         ready -> stringResource(R.string.pbx_bridge_ready_detail)
         h.shizuku != ShizukuConnector.State.CONNECTED -> stringResource(shizukuHint(h.shizuku))
         h.loopbackTest && h.audioReady && h.callAccessReady -> stringResource(R.string.gateway_echo_detail)
@@ -338,6 +343,11 @@ private fun HeroCard(h: HealthState, settings: GatewaySettings, setTakeover: (Bo
                     color = Color(0xFFDAFBB8), modifier = Modifier.padding(top = 6.dp))
             }
         }
+        if (missingPhoneAccess) {
+            Button(onClick = requestPhoneAccess, colors = ButtonDefaults.buttonColors(
+                containerColor = Color(0xFFDEF2D4), contentColor = Evergreen,
+            )) { Text(stringResource(R.string.gateway_request_phone_access)) }
+        }
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Text(stringResource(R.string.pbx_relay_toggle), color = Color.White,
                 style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
@@ -349,16 +359,16 @@ private fun HeroCard(h: HealthState, settings: GatewaySettings, setTakeover: (Bo
 @Composable
 private fun GatewayChecks(rt: GatewayRuntime, h: HealthState, settings: GatewaySettings) {
     val battery by rt.battery.collectAsState()
-    val context = LocalContext.current
     val b = battery
     val helperReady = h.shizuku == ShizukuConnector.State.CONNECTED
     GroupCard(stringResource(R.string.pbx_gateway_checks)) {
-        StatusRow(Icons.Rounded.Shield, "Shizuku", stringResource(shizukuStatus(h.shizuku)), helperReady)
-        if (settings.takeover && !helperReady) {
+        StatusRow(Icons.Rounded.Shield, stringResource(R.string.shizuku_helper),
+            stringResource(shizukuStatus(h.shizuku)), helperReady)
+        if (settings.takeover && h.phonePermissionGranted && !helperReady) {
             Column(Modifier.padding(start = 56.dp, bottom = 8.dp, end = 20.dp)) { ShizukuAction(rt, h.shizuku) }
         }
         StatusRow(Icons.AutoMirrored.Rounded.PhoneForwarded, stringResource(R.string.gateway_call_access),
-            stringResource(callStatus(context, h, settings)), h.callAccessReady)
+            stringResource(callStatus(h, settings)), h.callAccessReady)
         StatusRow(Icons.Rounded.Smartphone, stringResource(R.string.pbx_sip_registration),
             stringResource(sipStatus(h, settings)), h.sip.ready)
         StatusRow(Icons.Rounded.GraphicEq, stringResource(R.string.call_audio),
@@ -399,14 +409,16 @@ internal fun GroupCard(title: String, content: @Composable () -> Unit) {
 }
 
 @Composable
-internal fun StatusRow(icon: ImageVector, title: String, detail: String, ok: Boolean, neutralWhenOk: Boolean = false) {
+internal fun StatusRow(icon: ImageVector, title: String, detail: String, ok: Boolean,
+    neutralWhenOk: Boolean = false, neutralWhenNotOk: Boolean = false) {
     ListItem(
         colors = ListItemDefaults.colors(containerColor = Color.Transparent),
         leadingContent = { Icon(icon, null, tint = MaterialTheme.colorScheme.onSurfaceVariant) },
         headlineContent = { Text(title) },
         supportingContent = { Text(detail) },
         trailingContent = {
-            if (!(ok && neutralWhenOk)) Box(Modifier.size(10.dp).clip(CircleShape).background(if (ok) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error))
+            val showIndicator = if (ok) !neutralWhenOk else !neutralWhenNotOk
+            if (showIndicator) Box(Modifier.size(10.dp).clip(CircleShape).background(if (ok) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error))
         },
     )
 }

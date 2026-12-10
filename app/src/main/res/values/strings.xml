@@ -38,10 +38,10 @@
     <string name="refresh">"Check gateway status"</string>
     <string name="advanced">"Advanced"</string>
     <string name="status">"Status"</string>
-    <string name="shizuku_helper">"Shizuku helper"</string>
+    <string name="shizuku_helper">"Call access service"</string>
     <string name="running">"Running"</string>
     <string name="not_running">"Not running — %1$s"</string>
-    <string name="allow_shizuku">"Allow Shizuku access"</string>
+    <string name="allow_shizuku">"Allow call access"</string>
     <string name="main_phone">"Main phone"</string>
     <string name="connected">"Connected"</string>
     <string name="call_audio">"Call audio access"</string>
@@ -58,8 +58,8 @@
     <string name="silent_in_call_details">"The conversation is heard through the connected SIP client."</string>
     <string name="advanced_settings">"Advanced settings &amp; diagnostics"</string>
     <string name="calls_stay">"Calls ring on this phone"</string>
-    <string name="shizuku_not_running">"Shizuku isn\'t running"</string>
-    <string name="shizuku_needed">"Calls can\'t be bridged until it starts"</string>
+    <string name="shizuku_not_running">"Call access service is stopped"</string>
+    <string name="shizuku_needed">"Set up and start the separate call access service."</string>
     <string name="setting_up">"Setting up"</string>
     <string name="call_in_progress">"● Call in progress"</string>
     <string name="connect_to">"Local SIP addresses"</string>
@@ -127,7 +127,7 @@
     <string name="notification_dialer_still_default">"Takeover off. Still your default phone app; change it in Settings."</string>
     <string name="notification_takeover_off">"Call takeover off"</string>
     <string name="notification_loopback">"Loopback test mode"</string>
-    <string name="notification_needs_setup">"Setup needed · Shizuku %1$s"</string>
+    <string name="notification_needs_setup">"Call access setup needed · %1$s"</string>
     <string name="notification_sip">"SIP: %1$s"</string>
     <string name="notification_ready">"Ready · %1$s"</string>
     <string name="notification_relay_calls">"Calls passed to SIP"</string>
@@ -155,11 +155,11 @@
     <string name="runtime_off_default">"Gateway off; this app still holds the dialer role"</string>
     <string name="runtime_off">"Gateway off"</string>
     <string name="runtime_not_running">"Gateway service not running"</string>
-    <string name="runtime_shizuku_not_connected">"Shizuku not connected"</string>
+    <string name="runtime_shizuku_not_connected">"Call access service is not connected"</string>
     <string name="runtime_audio_unavailable">"Selected call audio unavailable: %1$s"</string>
     <string name="runtime_sip_unavailable">"SIP unavailable: %1$s"</string>
     <string name="runtime_ready">"Gateway ready"</string>
-    <string name="runtime_wait_shizuku">"Waiting for Shizuku. You can cancel the dialer change."</string>
+    <string name="runtime_wait_shizuku">"Waiting for the call access service. You can cancel the phone app change."</string>
     <string name="runtime_wait_calls">"Waiting for current calls to end. You can cancel the dialer change."</string>
     <string name="runtime_change_cancelled">"Dialer change cancelled."</string>
     <string name="runtime_prepare_failed">"Could not prepare the dialer change: %1$s. Use system default-app settings."</string>

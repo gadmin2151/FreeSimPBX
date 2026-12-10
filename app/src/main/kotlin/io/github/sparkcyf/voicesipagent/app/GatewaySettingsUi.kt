@@ -22,6 +22,7 @@ import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.Phone
 import androidx.compose.material.icons.rounded.Router
 import androidx.compose.material.icons.rounded.Shield
@@ -67,6 +68,8 @@ internal fun GatewaySettingsScreen(
     restoreDialer: () -> Unit,
     chooseDialer: () -> Unit,
     cancelDialer: () -> Unit,
+    requestPhoneAccess: () -> Unit,
+    requestNotificationAccess: () -> Unit,
 ) {
     val settings by rt.settingsFlow.collectAsState()
     val health by rt.health.collectAsState()
@@ -78,6 +81,7 @@ internal fun GatewaySettingsScreen(
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
+            item { PermissionsCard(health, requestPhoneAccess, requestNotificationAccess) }
             item { DiagnosticsCard(rt, settings, health, roleMessage, requestDialer) }
             item { SipSettingsCard(rt, settings, health.settingsPending) }
             item { CallMethodsCard(rt, settings, health, requestDialer, restoreDialer, chooseDialer, cancelDialer) }
@@ -140,12 +144,34 @@ internal fun GatewayAboutScreen(back: () -> Unit) {
 }
 
 @Composable
+private fun PermissionsCard(h: HealthState, requestPhoneAccess: () -> Unit, requestNotificationAccess: () -> Unit) {
+    GroupCard(stringResource(R.string.gateway_android_permissions)) {
+        StatusRow(Icons.Rounded.Phone, stringResource(R.string.gateway_phone_permission),
+            stringResource(if (h.phonePermissionGranted) R.string.gateway_phone_permission_granted else R.string.gateway_phone_permission_needed),
+            h.phonePermissionGranted)
+        if (!h.phonePermissionGranted) {
+            TextButton(onClick = requestPhoneAccess, modifier = Modifier.padding(horizontal = 12.dp)) {
+                Text(stringResource(R.string.gateway_request_phone_access))
+            }
+        }
+        StatusRow(Icons.Rounded.Notifications, stringResource(R.string.gateway_notification_permission),
+            stringResource(if (h.notificationsEnabled) R.string.gateway_notifications_enabled else R.string.gateway_notifications_off),
+            h.notificationsEnabled, neutralWhenNotOk = true)
+        if (!h.notificationsEnabled) {
+            TextButton(onClick = requestNotificationAccess, modifier = Modifier.padding(horizontal = 12.dp)) {
+                Text(stringResource(R.string.gateway_request_notifications))
+            }
+        }
+    }
+}
+
+@Composable
 private fun DiagnosticsCard(rt: GatewayRuntime, settings: GatewaySettings, h: HealthState, roleMessage: String, requestDialer: () -> Unit) {
-    val context = LocalContext.current
     var showLog by rememberSaveable { mutableStateOf(false) }
     val shizukuReady = h.shizuku == ShizukuConnector.State.CONNECTED
     GroupCard(stringResource(R.string.gateway_diagnostics)) {
-        StatusRow(Icons.Rounded.Shield, "Shizuku", stringResource(shizukuStatus(h.shizuku)), shizukuReady)
+        StatusRow(Icons.Rounded.Shield, stringResource(R.string.shizuku_helper),
+            stringResource(shizukuStatus(h.shizuku)), shizukuReady)
         if (!shizukuReady && h.shizuku != ShizukuConnector.State.STOPPED) {
             SettingsContent {
                 Text(stringResource(shizukuHint(h.shizuku)), style = MaterialTheme.typography.bodyMedium)
@@ -153,13 +179,9 @@ private fun DiagnosticsCard(rt: GatewayRuntime, settings: GatewaySettings, h: He
             }
         }
         StatusRow(Icons.Rounded.Phone, stringResource(R.string.gateway_call_access),
-            stringResource(callStatus(context, h, settings)), h.callAccessReady)
-        if (settings.takeover && !hasPhonePermissions(context)) {
-            TextButton(onClick = { context.openSettings(Settings.ACTION_APPLICATION_DETAILS_SETTINGS) },
-                modifier = Modifier.padding(horizontal = 12.dp)) {
-                Text(stringResource(R.string.gateway_permissions_action))
-            }
-        } else if (settings.takeover && h.effectiveCallAccess == CallAccess.DIALER && !h.holdsDialer && h.dialerRoleAvailable) {
+            stringResource(callStatus(h, settings)), h.callAccessReady)
+        if (settings.takeover && h.phonePermissionGranted && h.effectiveCallAccess == CallAccess.DIALER &&
+            !h.holdsDialer && h.dialerRoleAvailable) {
             TextButton(onClick = requestDialer, enabled = !h.dialerChangeRunning, modifier = Modifier.padding(horizontal = 12.dp)) {
                 Text(stringResource(R.string.gateway_dialer_setup_action))
             }
@@ -179,6 +201,7 @@ private fun DiagnosticsCard(rt: GatewayRuntime, settings: GatewaySettings, h: He
             }
             if (showLog) {
                 val log by AppLog.tail.collectAsState()
+                val serviceName = stringResource(R.string.shizuku_helper)
                 Text(
                     buildString {
                         appendLine("Android ${Build.VERSION.RELEASE}, API ${Build.VERSION.SDK_INT}")
@@ -186,7 +209,7 @@ private fun DiagnosticsCard(rt: GatewayRuntime, settings: GatewaySettings, h: He
                             .filter(String::isNotBlank).forEach { appendLine(it) }
                         h.privileged?.entries?.forEach { (name, enabled) -> appendLine("$name=$enabled") }
                         log.takeLast(50).asReversed().forEach { appendLine(it) }
-                    }.trimEnd(),
+                    }.trimEnd().replace("Shizuku", serviceName, ignoreCase = true),
                     fontFamily = FontFamily.Monospace,
                     style = MaterialTheme.typography.bodySmall,
                 )
@@ -198,9 +221,10 @@ private fun DiagnosticsCard(rt: GatewayRuntime, settings: GatewaySettings, h: He
 @Composable
 internal fun ShizukuAction(rt: GatewayRuntime, state: ShizukuConnector.State) {
     val context = LocalContext.current
-    if (state == ShizukuConnector.State.PERMISSION_REQUIRED || state == ShizukuConnector.State.PERMISSION_DENIED) {
+    if (state == ShizukuConnector.State.PERMISSION_REQUIRED) {
         Button(onClick = { rt.shizuku.requestPermission() }) { Text(stringResource(R.string.allow_shizuku)) }
-    } else if (state == ShizukuConnector.State.SHIZUKU_NOT_RUNNING || state == ShizukuConnector.State.ERROR) {
+    } else if (state == ShizukuConnector.State.SHIZUKU_NOT_RUNNING || state == ShizukuConnector.State.ERROR ||
+        state == ShizukuConnector.State.PERMISSION_DENIED) {
         val intent = remember(context) { context.packageManager.getLaunchIntentForPackage("moe.shizuku.privileged.api") }
         OutlinedButton(onClick = {
             if (intent == null || !context.tryLaunch(intent)) context.openUrl("https://shizuku.rikka.app/guide/setup/")

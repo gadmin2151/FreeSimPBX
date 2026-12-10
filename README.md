@@ -10,13 +10,13 @@ Free SIM PBX turns a voice-capable SIM in an Android phone into a SIP line. Use 
 Phone network  ↔  SIM in Android phone  ↔  Free SIM PBX  ↔  SIP clients or FreePBX
 ```
 
-Version **0.3.0** targets **Google Pixel 8**. The gateway requires Android 13 or newer, a SIM with voice service, and [Shizuku](https://shizuku.rikka.app/guide/setup/#start-via-wireless-debugging) started through wireless debugging. Shizuku supplies the privileged access used by the cellular audio bridge. Run the [device acceptance checks](PIXEL8.md#проверка-на-pixel-8) with the target Android build and SIM before using the gateway as a support line.
+Version **0.3.1** targets **Google Pixel 8**. The gateway requires Android 13 or newer, a SIM with voice service, and [Shizuku](https://shizuku.rikka.app/guide/setup/#start-via-wireless-debugging) started through wireless debugging. The app refers to it as the call access service. It supplies the privileged access used by the cellular audio bridge. Run the [device acceptance checks](PIXEL8.md#проверка-на-pixel-8) with the target Android build and SIM before using the gateway as a support line.
 
-The Android gateway now handles voice calls only. Enabling the gateway opens Android's permission dialog for telephone access and its own on-device notifications. The release removes the upstream SMS/MMS, contact, notification forwarding and remote device control features.
+The Android gateway handles voice calls. Enabling the gateway requests any missing Phone permissions. The app's own notifications are optional and can be enabled in **Settings → Android permissions**. Existing permission grants stay in effect after an update.
 
 ## Set up a line
 
-1. On the SIM phone, install Free SIM PBX and start Shizuku. Under **Overview**, enable the gateway and grant phone access through Android's prompt. Grant Shizuku access when prompted and accept the default phone role if the app requests it.
+1. On the SIM phone, install Free SIM PBX. Under **Overview**, enable the gateway and grant phone access through Android's prompt if needed. Start the separate call access service and use the authorization button in **Settings → Diagnostics** if access is missing. If the app requests the default phone role, review the Android prompt.
 2. Under **Extensions**, enable SIP over UDP and add an extension. Open its card to find the phone address, SIP port, username, and generated password. The default SIP port is `5062`.
 3. Register a client on the same local network with those settings. Select UDP and enable G.711 (`PCMA` or `PCMU`). Create a separate account if FreePBX will register as the SIP client.
 4. Under **Routes**, choose all registered clients or specific extensions, set the dialing prefixes, and choose what to do with a waiting mobile call. If no inbound destination is registered, the call stays with the Android phone. Use the test call in **Extensions** to check routing without dialing the SIM.

@@ -11,6 +11,7 @@ import android.content.ComponentName
 import android.content.pm.PackageManager
 import android.app.role.RoleManager
 import android.Manifest
+import android.app.NotificationManager
 import io.github.sparkcyf.voicesipagent.gateway.BridgeSession
 import io.github.sparkcyf.voicesipagent.gateway.BusyPolicy
 import io.github.sparkcyf.voicesipagent.gateway.CallBridge
@@ -68,6 +69,8 @@ data class HealthState(
     val dialerRoleAvailable: Boolean = false,
     val effectiveCallAccess: Int = CallAccess.AUTO,
     val callAccessReady: Boolean = false,
+    val phonePermissionGranted: Boolean = false,
+    val notificationsEnabled: Boolean = false,
     val audioReady: Boolean = false,
     val cellularReady: Boolean = false,
     val readinessDetail: String = "Checking gateway setup",
@@ -107,6 +110,7 @@ class GatewayRuntime private constructor(context: Context) {
     private val _health = MutableStateFlow(run {
         val holds = holdsDialer()
         HealthState(takeover = settings.takeover, holdsDialer = holds,
+            phonePermissionGranted = phonePermissionGranted(), notificationsEnabled = notificationsEnabled(),
             effectiveCallAccess = CallAccess.effective(settings.callAccess, Build.VERSION.SDK_INT, holds))
     })
     val health: StateFlow<HealthState> = _health
@@ -369,6 +373,12 @@ class GatewayRuntime private constructor(context: Context) {
 
     private fun holdsDialer() = app.getSystemService(TelecomManager::class.java).defaultDialerPackage == app.packageName
 
+    private fun phonePermissionGranted() = phoneRuntimePermissions.all {
+        app.checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED
+    }
+
+    private fun notificationsEnabled() = app.getSystemService(NotificationManager::class.java)?.areNotificationsEnabled() == true
+
     private fun refreshRoleState() {
         val holds = holdsDialer()
         val available = app.getSystemService(RoleManager::class.java).isRoleAvailable(RoleManager.ROLE_DIALER)
@@ -418,9 +428,8 @@ class GatewayRuntime private constructor(context: Context) {
         refreshRoleState()
         val h = _health.value
         val p = h.privileged
-        val callingPermissions = listOf(Manifest.permission.CALL_PHONE, Manifest.permission.READ_PHONE_STATE).all {
-            app.checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED
-        }
+        val callingPermissions = phonePermissionGranted()
+        val notificationsEnabled = notificationsEnabled()
         val requirements = CallAccessRequirements(h.effectiveCallAccess, Build.VERSION.SDK_INT,
             h.holdsDialer, h.dialerRoleAvailable,
             componentEnabled(GatewayDialerActivity::class.java, false) && componentEnabled(GatewayDialerService::class.java, true),
@@ -450,7 +459,10 @@ class GatewayRuntime private constructor(context: Context) {
         }
         val ready = !h.dialerChangeRunning && gatewayEnabled && access && audio && h.shizuku == ShizukuConnector.State.CONNECTED &&
             (h.loopbackTest || h.sip.ready)
-        _health.update { it.copy(callAccessReady = access, audioReady = audio, cellularReady = ready, readinessDetail = detail) }
+        _health.update {
+            it.copy(callAccessReady = access, phonePermissionGranted = callingPermissions,
+                notificationsEnabled = notificationsEnabled, audioReady = audio, cellularReady = ready, readinessDetail = detail)
+        }
         cellular.setReadiness(ready, detail)
         syncForegroundService(retryForeground)
     }

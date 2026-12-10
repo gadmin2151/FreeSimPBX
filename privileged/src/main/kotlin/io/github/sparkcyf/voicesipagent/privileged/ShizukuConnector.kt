@@ -102,7 +102,7 @@ class ShizukuConnector(context: Context, private val userServiceTag: String = "v
     /** An explicit setup retry after the user returns from Shizuku. Never requests permission. */
     @Synchronized
     fun refresh() {
-        if (state == State.SHIZUKU_NOT_RUNNING || state == State.ERROR) onBinder()
+        if (state != State.STOPPED && state != State.CONNECTED && state != State.BINDING) onBinder()
     }
 
     /** Removes this app's listeners and helper; the shared Shizuku server is left running. */
@@ -134,8 +134,11 @@ class ShizukuConnector(context: Context, private val userServiceTag: String = "v
         if (!started) return
         try {
             if (!Shizuku.pingBinder()) return set(State.SHIZUKU_NOT_RUNNING, null, "start Shizuku first")
-            if (Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED) bind()
-            else Shizuku.requestPermission(PERMISSION_REQUEST)
+            when {
+                Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED -> bind()
+                Shizuku.shouldShowRequestPermissionRationale() -> set(State.PERMISSION_DENIED, null, "denied in manager")
+                else -> Shizuku.requestPermission(PERMISSION_REQUEST)
+            }
         } catch (e: RuntimeException) {
             set(State.ERROR, null, "permission request failed: ${e.message}")
         }
@@ -147,8 +150,11 @@ class ShizukuConnector(context: Context, private val userServiceTag: String = "v
         try {
             if (!Shizuku.pingBinder()) return set(State.SHIZUKU_NOT_RUNNING, null, "start Shizuku first")
             if (Shizuku.isPreV11() || Shizuku.getVersion() < 13) return set(State.ERROR, null, "Shizuku v13+ required")
-            if (Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED) bind()
-            else set(State.PERMISSION_REQUIRED, null, "grant access in Shizuku")
+            when {
+                Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED -> bind()
+                Shizuku.shouldShowRequestPermissionRationale() -> set(State.PERMISSION_DENIED, null, "denied in manager")
+                else -> set(State.PERMISSION_REQUIRED, null, "grant access in Shizuku")
+            }
         } catch (e: RuntimeException) {
             set(State.ERROR, null, "Shizuku check failed: ${e.message}")
         }

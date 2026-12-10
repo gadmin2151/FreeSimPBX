@@ -1,14 +1,7 @@
 package io.github.sparkcyf.voicesipagent.app
 
-import android.Manifest
-import android.content.Context
-import android.content.pm.PackageManager
 import io.github.sparkcyf.voicesipagent.privileged.CallAccess
 import io.github.sparkcyf.voicesipagent.privileged.ShizukuConnector.State
-
-internal fun hasPhonePermissions(context: Context): Boolean =
-    context.checkSelfPermission(Manifest.permission.CALL_PHONE) == PackageManager.PERMISSION_GRANTED &&
-        context.checkSelfPermission(Manifest.permission.READ_PHONE_STATE) == PackageManager.PERMISSION_GRANTED
 
 internal fun shizukuStatus(state: State): Int = when (state) {
     State.STOPPED -> R.string.gateway_helper_idle
@@ -21,7 +14,8 @@ internal fun shizukuStatus(state: State): Int = when (state) {
 }
 
 internal fun shizukuHint(state: State): Int = when (state) {
-    State.PERMISSION_REQUIRED, State.PERMISSION_DENIED -> R.string.gateway_shizuku_grant_hint
+    State.PERMISSION_REQUIRED -> R.string.gateway_shizuku_grant_hint
+    State.PERMISSION_DENIED -> R.string.gateway_helper_denied_hint
     State.BINDING -> R.string.gateway_shizuku_binding_hint
     State.ERROR -> R.string.gateway_shizuku_retry_hint
     else -> R.string.shizuku_needed
@@ -38,13 +32,13 @@ internal fun sipStatus(health: HealthState, settings: GatewaySettings): Int = wh
     else -> R.string.gateway_wait_external_pbx
 }
 
-internal fun callStatus(context: Context, health: HealthState, settings: GatewaySettings): Int = when {
+internal fun callStatus(health: HealthState, settings: GatewaySettings): Int = when {
     !settings.takeover -> R.string.gateway_disabled
     health.dialerChangeRunning -> R.string.runtime_changing_dialer
     health.dialerChangePending && !health.dialerChangeAcquire -> R.string.runtime_wait_restore
     health.dialerChangePending -> R.string.runtime_wait_default
+    !health.phonePermissionGranted -> R.string.gateway_phone_permission_missing
     health.callAccessReady -> R.string.ready
-    !hasPhonePermissions(context) -> R.string.gateway_phone_permission_missing
     health.effectiveCallAccess == CallAccess.DIALER && !health.holdsDialer -> R.string.gateway_dialer_required
     health.shizuku != State.CONNECTED -> R.string.gateway_wait_helper
     else -> R.string.gateway_call_access_check

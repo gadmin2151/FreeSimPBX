@@ -35,7 +35,7 @@
     <string name="refresh">"Обновить состояние"</string>
     <string name="running">"Работает"</string>
     <string name="not_running">"Не работает — %1$s"</string>
-    <string name="allow_shizuku">"Разрешить доступ Shizuku"</string>
+    <string name="allow_shizuku">"Разрешить доступ к звонкам"</string>
     <string name="connected">"Подключено"</string>
     <string name="call_audio">"Доступ к звуку звонка"</string>
     <string name="ready">"Готов"</string>
@@ -43,8 +43,8 @@
     <string name="calls_stay">"Звонки остаются на этом телефоне"</string>
     <string name="turning_off">"Выключится после разговора"</string>
     <string name="turning_on">"Включится после разговора"</string>
-    <string name="shizuku_not_running">"Shizuku не запущен"</string>
-    <string name="shizuku_needed">"Запустите Shizuku и разрешите доступ шлюзу."</string>
+    <string name="shizuku_not_running">"Служба доступа не запущена"</string>
+    <string name="shizuku_needed">"Настройте и запустите отдельную службу доступа к звонкам."</string>
     <string name="setting_up">"Подготовка шлюза"</string>
     <string name="call_in_progress">"Идёт разговор"</string>
     <string name="connect_to">"Локальные адреса SIP"</string>
@@ -117,7 +117,7 @@
     <string name="notification_dialer_still_default">"Шлюз выключен. Free SIM PBX всё ещё выбран приложением «Телефон»."</string>
     <string name="notification_takeover_off">"Передача звонков выключена"</string>
     <string name="notification_loopback">"Проверка звука эхом"</string>
-    <string name="notification_needs_setup">"Нужна настройка · Shizuku %1$s"</string>
+    <string name="notification_needs_setup">"Настройте доступ к звонкам · %1$s"</string>
     <string name="notification_sip">"SIP — %1$s"</string>
     <string name="notification_ready">"Готов · %1$s"</string>
     <string name="notification_relay_calls">"Звонки через SIP"</string>
@@ -145,14 +145,15 @@
     <string name="runtime_off_default">"Шлюз выключен, роль приложения «Телефон» сохранена"</string>
     <string name="runtime_off">"Шлюз выключен"</string>
     <string name="runtime_not_running">"Служба шлюза не запущена"</string>
-    <string name="runtime_shizuku_not_connected">"Shizuku не подключён"</string>
+    <string name="runtime_shizuku_not_connected">"Служба доступа к звонкам не подключена"</string>
     <string name="runtime_audio_unavailable">"Способ доступа к звуку недоступен — %1$s"</string>
     <string name="runtime_sip_unavailable">"SIP недоступен — %1$s"</string>
     <string name="runtime_ready">"Шлюз готов"</string>
-    <string name="runtime_wait_shizuku">"Ожидается Shizuku. Смену приложения «Телефон» можно отменить."</string>
+    <string name="runtime_wait_shizuku">"Ожидается подключение службы доступа. Смену приложения «Телефон» можно отменить."</string>
     <string name="runtime_wait_calls">"Ожидается конец разговора. Смену приложения «Телефон» можно отменить."</string>
     <string name="runtime_change_cancelled">"Смена приложения «Телефон» отменена."</string>
     <string name="runtime_prepare_failed">"Не удалось подготовить смену приложения «Телефон» — %1$s. Проверьте настройки Android."</string>
     <string name="runtime_change_failed">"Не удалось сменить приложение «Телефон» — %1$s. Проверьте настройки Android."</string>
     <string name="runtime_change_while_off">"Шлюз выключен. После разговора выберите приложение «Телефон» в настройках Android."</string>
+    <string name="shizuku_helper">"Служба доступа к звонкам"</string>
 </resources>

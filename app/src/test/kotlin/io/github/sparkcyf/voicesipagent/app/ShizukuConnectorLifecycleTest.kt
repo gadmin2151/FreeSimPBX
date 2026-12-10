@@ -82,6 +82,24 @@ class ShizukuConnectorLifecycleTest {
         assertEquals(ShizukuConnector.State.CONNECTED, f.connector.state)
     }
 
+    @Test fun refreshingAfterPermissionIsGrantedInManagerBindsWithoutRequestingAgain() = Fixture().use { f ->
+        f.connector.stop()
+        f.permission = PackageManager.PERMISSION_DENIED
+        f.managerDenied = true
+        f.connector.start()
+        assertEquals(ShizukuConnector.State.PERMISSION_DENIED, f.connector.state)
+
+        f.connector.requestPermission()
+        assertEquals(0, f.permissionRequests)
+        assertEquals(1, f.connections.size)
+
+        f.permission = PackageManager.PERMISSION_GRANTED
+        f.connector.refresh()
+        f.connect(1)
+        assertEquals(ShizukuConnector.State.CONNECTED, f.connector.state)
+        assertEquals(0, f.permissionRequests)
+    }
+
     private class Fixture : AutoCloseable {
         private val scopes = mutableListOf<AutoCloseable>()
         private val posted = ArrayDeque<Runnable>()
@@ -89,6 +107,7 @@ class ShizukuConnectorLifecycleTest {
         val connections = mutableListOf<ServiceConnection>()
         var serverUp = true
         var permission = PackageManager.PERMISSION_GRANTED
+        var managerDenied = false
         var permissionRequests = 0
         lateinit var received: Shizuku.OnBinderReceivedListener
         lateinit var died: Shizuku.OnBinderDeadListener
@@ -109,6 +128,7 @@ class ShizukuConnectorLifecycleTest {
             shizuku.`when`<Boolean> { Shizuku.pingBinder() }.thenAnswer { serverUp }
             shizuku.`when`<Int> { Shizuku.getVersion() }.thenReturn(13)
             shizuku.`when`<Int> { Shizuku.checkSelfPermission() }.thenAnswer { permission }
+            shizuku.`when`<Boolean> { Shizuku.shouldShowRequestPermissionRationale() }.thenAnswer { managerDenied }
             shizuku.`when`<Unit> { Shizuku.addBinderReceivedListenerSticky(any()) }.thenAnswer {
                 received = it.getArgument(0)
                 if (serverUp) received.onBinderReceived()
