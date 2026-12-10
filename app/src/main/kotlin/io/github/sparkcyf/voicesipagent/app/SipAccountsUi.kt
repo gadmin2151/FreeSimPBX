@@ -20,6 +20,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -35,6 +36,7 @@ import androidx.compose.ui.unit.dp
 internal fun SipAccountsCard(rt: GatewayRuntime, settings: GatewaySettings, host: String?) {
     val context = LocalContext.current
     val accounts = settings.registrarAccounts
+    val health by rt.health.collectAsState()
     var udpEnabled by remember { mutableStateOf(rt.pairing.legacyUdp) }
     var newAccount by remember { mutableStateOf(false) }
     var selected by remember { mutableStateOf<String?>(null) }
@@ -64,11 +66,24 @@ internal fun SipAccountsCard(rt: GatewayRuntime, settings: GatewaySettings, host
                 modifier = Modifier.clickable { selected = username },
                 colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                 headlineContent = { Text(username) },
-                supportingContent = { Text(stringResource(R.string.sip_account_details)) },
+                supportingContent = { Text(stringResource(
+                    if (username in health.registeredExtensions) R.string.extension_registered
+                    else R.string.extension_offline)) },
             )
         }
         Button(onClick = { newAccount = true }, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp)) {
             Text(stringResource(R.string.sip_add_account))
+        }
+        val ringTargets = settings.inboundExtensions
+        val canRing = health.sip.ready && (ringTargets == null || health.registeredExtensions.any { it in ringTargets })
+        if (canRing) {
+            TextButton(
+                onClick = { rt.testCall("100") },
+                enabled = health.calls.count == 0 && health.session == null,
+                modifier = Modifier.padding(horizontal = 12.dp),
+            ) {
+                Text(stringResource(R.string.extension_test_call))
+            }
         }
     }
 

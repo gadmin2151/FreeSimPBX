@@ -2,8 +2,10 @@ package io.github.sparkcyf.voicesipagent.sip
 
 import java.io.BufferedInputStream
 import java.io.ByteArrayOutputStream
+import java.io.Closeable
 import java.io.InputStream
 import java.io.OutputStream
+import java.net.BindException
 import java.net.DatagramPacket
 import java.net.DatagramSocket
 import java.net.InetAddress
@@ -11,6 +13,7 @@ import java.net.InetSocketAddress
 import java.net.Socket
 import java.net.SocketException
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicBoolean
 import javax.net.ssl.SSLContext
 import javax.net.ssl.SSLServerSocket
 import javax.net.ssl.SSLSocket
@@ -31,6 +34,19 @@ internal interface SipTransport {
 /** Decides whether a packet/connection from [source] is allowed in at all (e.g. LAN only). */
 typealias SourceFilter = (InetAddress) -> Boolean
 
+private inline fun <T : Closeable> T.bindSipSocket(protocol: String, port: Int, bind: T.() -> Unit): T {
+    try {
+        bind()
+    } catch (e: Throwable) {
+        runCatching { close() }.onFailure(e::addSuppressed)
+        if (e is SocketException) {
+            throw BindException("cannot bind $protocol port $port: ${e.message}").apply { initCause(e) }
+        }
+        throw e
+    }
+    return this
+}
+
 /** UDP socket plus a receive thread that hands parsed messages to [onMessage]. */
 internal class UdpSipTransport(
     bindPort: Int,
@@ -38,8 +54,7 @@ internal class UdpSipTransport(
     private val filter: SourceFilter?,
     private val onMessage: (SipMessage, InetSocketAddress) -> Unit,
 ) : SipTransport {
-    private val socket = DatagramSocket(null).apply {
-        reuseAddress = true
+    private val socket = DatagramSocket(null).bindSipSocket("UDP", bindPort) {
         bind(InetSocketAddress(bindPort))
     }
     @Volatile private var closed = false
@@ -177,7 +192,7 @@ internal class SipConnection(
     private val out: OutputStream = socket.outputStream
     @Volatile var lastRxMs = System.currentTimeMillis()
         private set
-    @Volatile private var closed = false
+    private val closed = AtomicBoolean()
     /** Set when we sent a ping and are waiting for the CRLF pong. */
     @Volatile var pingSentAtMs = 0L
     val openedAtMs = System.currentTimeMillis()
@@ -208,7 +223,7 @@ internal class SipConnection(
                 this.reader = it
                 if (trusted || !handshakeHere) it.maxBody = SipStreamReader.MAX_BODY   // client side trusts its pinned server
             }
-            while (!closed) {
+            while (!isClosed) {
                 val bytes = reader.next { doubleCrlf ->
                     lastRxMs = System.currentTimeMillis()
                     pingSentAtMs = 0
@@ -221,20 +236,19 @@ internal class SipConnection(
                 onMessage(msg, remote)
             }
         } catch (e: Exception) {
-            if (!closed) log.info("TLS connection $remote closed: ${e.message}")
+            if (!isClosed) log.info("TLS connection $remote closed: ${e.message}")
         } finally {
             close()
         }
     }
 
     fun close() {
-        if (closed) return
-        closed = true
+        if (!closed.compareAndSet(false, true)) return
         runCatching { socket.close() }
         onClosed(this)
     }
 
-    val isClosed get() = closed
+    val isClosed get() = closed.get()
 
     companion object {
         val CRLF = "\r\n".toByteArray()
@@ -255,12 +269,13 @@ internal class TlsServerTransport(
     /** A phone's connection closed: it is gone until it connects again. */
     private val onConnectionClosed: (InetSocketAddress) -> Unit = {},
 ) {
-    private val server: SSLServerSocket = (sslContext.serverSocketFactory.createServerSocket() as SSLServerSocket).apply {
+    private val server: SSLServerSocket = (sslContext.serverSocketFactory.createServerSocket() as SSLServerSocket).bindSipSocket("TLS", port) {
         reuseAddress = true
         enabledProtocols = supportedProtocols.filter { it == "TLSv1.3" }.toTypedArray().ifEmpty { arrayOf("TLSv1.2") }
         bind(InetSocketAddress(port), 8)
     }
     private val conns = ConcurrentHashMap<InetSocketAddress, SipConnection>()
+    private val acceptLock = Any()
     @Volatile private var closed = false
 
     val localPort: Int get() = server.localPort
@@ -270,18 +285,29 @@ internal class TlsServerTransport(
     private fun acceptLoop() {
         while (!closed) {
             val s = try { server.accept() as SSLSocket } catch (e: Exception) { if (closed) return else continue }
-            if (filter != null && !filter.invoke(s.inetAddress)) {
-                runCatching { s.close() }
-                continue
+            var connection: SipConnection? = null
+            var started = false
+            try {
+                if (filter != null && !filter.invoke(s.inetAddress)) continue
+                synchronized(acceptLock) {
+                    if (closed) return
+                    if (conns.size >= MAX_CONNECTIONS) {
+                        // Make room: an unauthenticated connection goes first, then the quietest one.
+                        (conns.values.filter { !it.trusted }.minByOrNull { it.openedAtMs }
+                            ?: conns.values.minByOrNull { it.lastRxMs })?.close()
+                    }
+                    s.tcpNoDelay = true
+                    val c = SipConnection(s, log, onMessage, { conns.remove(it.remote, it); if (it.trusted) onConnectionClosed(it.remote) }, handshakeHere = true)
+                    connection = c
+                    conns[c.remote] = c
+                    c.start()
+                    started = true
+                }
+            } catch (e: Exception) {
+                if (!closed) log.warn("TLS accept from ${s.remoteSocketAddress} failed", e)
+            } finally {
+                if (!started) connection?.close() ?: runCatching { s.close() }
             }
-            if (conns.size >= MAX_CONNECTIONS) {
-                // Make room: an unauthenticated connection goes first, then the quietest one.
-                (conns.values.filter { !it.trusted }.minByOrNull { it.openedAtMs } ?: conns.values.minByOrNull { it.lastRxMs })?.close()
-            }
-            runCatching { s.tcpNoDelay = true }
-            val c = SipConnection(s, log, onMessage, { conns.remove(it.remote, it); if (it.trusted) onConnectionClosed(it.remote) }, handshakeHere = true)
-            conns[c.remote] = c
-            c.start()
         }
     }
 
@@ -309,9 +335,12 @@ internal class TlsServerTransport(
     }
 
     fun close() {
-        closed = true
-        runCatching { server.close() }
-        conns.values.toList().forEach { it.close() }
+        val connections = synchronized(acceptLock) {
+            closed = true
+            server.close()
+            conns.values.toList()
+        }
+        connections.forEach { it.close() }
     }
 
     companion object { const val MAX_CONNECTIONS = 8; const val PREAUTH_MS = 30_000L }
@@ -338,7 +367,9 @@ internal class ServerTransport(
     fun reapIdle(idleMs: Long) { tls?.reapIdle(idleMs) }
     fun trust(from: InetSocketAddress) { tls?.trust(from) }
 
-    override fun close() { udp?.close(); tls?.close() }
+    override fun close() {
+        try { udp?.close() } finally { tls?.close() }
+    }
 }
 
 /**
@@ -369,21 +400,25 @@ internal class TlsClientTransport(
     @Synchronized private fun connection(): SipConnection? {
         conn?.takeUnless { it.isClosed }?.let { return it }
         if (closed) return null
+        var opening: SSLSocket? = null
         return try {
-            val s = sslContext.socketFactory.createSocket() as SSLSocket
+            val s = (sslContext.socketFactory.createSocket() as SSLSocket).also { opening = it }
             s.enabledProtocols = s.supportedProtocols.filter { it == "TLSv1.3" }.toTypedArray().ifEmpty { arrayOf("TLSv1.2") }
             s.connect(server, 5000)
             s.tcpNoDelay = true
-            s.soTimeout = 0
+            s.soTimeout = 5000
             s.startHandshake()
+            s.soTimeout = 0
             port = s.localPort
             SipConnection(s, log, onMessage, onClosed = { c ->
                 if (conn === c) { conn = null; if (!closed) onDisconnected() }
-            }).also { conn = it; it.start() }
+            }).also { conn = it; it.start(); opening = null }
         } catch (e: Exception) {
             log.warn("TLS connect to $server failed: ${e.message}")
             if (!closed) onConnectFailed()
             null
+        } finally {
+            opening?.let { runCatching { it.close() } }
         }
     }
 

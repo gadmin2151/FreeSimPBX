@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <bool name="gateway_light_status_bar">true</bool>
+    <style name="Theme.FreeSimPbx" parent="android:style/Theme.Material.NoActionBar">
+        <item name="android:windowLightStatusBar">@bool/gateway_light_status_bar</item>
+    </style>
+</resources>

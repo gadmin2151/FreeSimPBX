@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="route_ring_all">Звонить всем зарегистрированным</string>
+    <string name="route_ring_selected">Звонить выбранным добавочным</string>
+    <string name="route_choose_extensions">Выберите хотя бы один добавочный. Создать его можно на вкладке «Добавочные».</string>
+    <string name="route_inbound_fallback">Если ни один адресат не зарегистрирован, входящий звонок останется в звонилке Android.</string>
+    <string name="route_invalid_prefix">Введите цифры, * или #. Знак + допустим в начале. Разделяйте префиксы запятыми.</string>
+    <string name="extension_registered">Зарегистрирован</string>
+    <string name="extension_offline">Не зарегистрирован</string>
+    <string name="extension_test_call">Проверить входящий маршрут SIP</string>
+</resources>

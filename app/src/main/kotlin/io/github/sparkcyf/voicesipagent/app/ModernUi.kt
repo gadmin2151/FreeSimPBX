@@ -4,7 +4,6 @@ import androidx.compose.ui.res.stringResource
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -28,7 +27,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.PhoneForwarded
-import androidx.compose.material.icons.automirrored.rounded.ReceiptLong
 import androidx.compose.material.icons.rounded.AccountTree
 import androidx.compose.material.icons.rounded.BatteryAlert
 import androidx.compose.material.icons.rounded.BatteryChargingFull
@@ -37,8 +35,6 @@ import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Dashboard
 import androidx.compose.material.icons.rounded.ErrorOutline
-import androidx.compose.material.icons.rounded.ExpandLess
-import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.LockOpen
@@ -61,7 +57,6 @@ import android.graphics.Bitmap
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
@@ -102,7 +97,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import io.github.sparkcyf.voicesipagent.gateway.BusyPolicy
 import io.github.sparkcyf.voicesipagent.privileged.ShizukuConnector
 import kotlinx.coroutines.delay
@@ -213,11 +207,11 @@ internal fun ModernScreen(
                     }
                 },
                 actions = {
-                    IconButton(onClick = { rt.runSetup(); rt.restartSip() }) {
+                    IconButton(onClick = { rt.retrySetup() }) {
                         Icon(Icons.Rounded.Refresh, stringResource(R.string.refresh))
                     }
                     IconButton(onClick = openAdvanced) {
-                        Icon(Icons.Rounded.Tune, stringResource(R.string.advanced_settings))
+                        Icon(Icons.Rounded.Tune, stringResource(R.string.gateway_settings_title))
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface),
@@ -254,14 +248,14 @@ internal fun ModernScreen(
                         if (settings.serverMode) {
                             item { SipAccountsCard(rt, settings, addresses.firstOrNull()?.second) }
                             item { NetworkCard(addresses, settings.localSipPort) }
-                            item { SecurityCard(rt, settings.registrarPassword) }
+                            if (settings.securePairingEnabled) item { SecurityCard(rt, settings) }
                         } else {
                             item {
                                 GroupCard(stringResource(R.string.pbx_external_mode)) {
                                     Text(stringResource(R.string.pbx_extensions_external),
                                         modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp))
                                     TextButton(onClick = openAdvanced, modifier = Modifier.padding(horizontal = 12.dp)) {
-                                        Text(stringResource(R.string.advanced_settings))
+                                        Text(stringResource(R.string.gateway_settings_title))
                                     }
                                 }
                             }
@@ -279,12 +273,8 @@ internal fun ModernScreen(
 
 private fun LazyListScope.overview(rt: GatewayRuntime, health: HealthState, settings: GatewaySettings, setTakeover: (Boolean) -> Unit) {
     item { HeroCard(health, settings, setTakeover) }
-    item { GatewayChecks(rt, health) }
+    item { GatewayChecks(rt, health, settings) }
     item { LocalAudioCard(rt, settings.muteEarpiece) }
-    item {
-        val log by AppLog.tail.collectAsState()
-        ActivityCard(log)
-    }
 }
 
 @Composable
@@ -300,22 +290,32 @@ private fun PageHeading(title: Int, detail: Int? = null) {
 
 @Composable
 private fun HeroCard(h: HealthState, settings: GatewaySettings, setTakeover: (Boolean) -> Unit) {
-    val ready = settings.takeover && h.cellularReady && h.sip.ready
+    val context = LocalContext.current
+    val ready = settings.takeover && h.cellularReady && h.sip.ready && !h.loopbackTest &&
+        !h.takeoverOnPending && !h.takeoverOffPending
     val title = when {
         h.takeoverOffPending -> R.string.turning_off
         h.takeoverOnPending -> R.string.turning_on
         !settings.takeover -> R.string.pbx_bridge_off
         ready -> R.string.pbx_bridge_ready
-        h.shizuku != ShizukuConnector.State.CONNECTED -> R.string.shizuku_not_running
+        h.shizuku != ShizukuConnector.State.CONNECTED -> shizukuStatus(h.shizuku)
+        !h.callAccessReady -> callStatus(context, h, settings)
+        !h.audioReady -> audioStatus(h, settings)
+        h.loopbackTest -> R.string.gateway_echo_test
         !h.sip.ready -> R.string.pbx_waiting_sip
         else -> R.string.setting_up
     }
     val detail = when {
+        h.takeoverOffPending || h.takeoverOnPending -> null
         !settings.takeover -> stringResource(R.string.calls_stay)
         ready -> stringResource(R.string.pbx_bridge_ready_detail)
-        h.shizuku != ShizukuConnector.State.CONNECTED -> stringResource(R.string.shizuku_needed)
-        !h.sip.ready && settings.serverMode -> stringResource(R.string.pbx_waiting_sip_detail)
-        else -> h.readinessDetail
+        h.shizuku != ShizukuConnector.State.CONNECTED -> stringResource(shizukuHint(h.shizuku))
+        h.loopbackTest && h.audioReady && h.callAccessReady -> stringResource(R.string.gateway_echo_detail)
+        !h.callAccessReady || !h.audioReady -> stringResource(R.string.gateway_check_settings)
+        !h.sip.ready && settings.serverMode && sipStatus(h, settings) == R.string.gateway_wait_client ->
+            stringResource(R.string.pbx_waiting_sip_detail)
+        !h.sip.ready -> stringResource(sipStatus(h, settings))
+        else -> null
     }
     val shape = RoundedCornerShape(22.dp)
     Column(
@@ -332,7 +332,7 @@ private fun HeroCard(h: HealthState, settings: GatewaySettings, setTakeover: (Bo
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(stringResource(title), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold,
                 color = Color.White)
-            Text(detail, style = MaterialTheme.typography.bodyMedium, color = Color(0xFFE0EFDF))
+            if (detail != null) Text(detail, style = MaterialTheme.typography.bodyMedium, color = Color(0xFFE0EFDF))
             if (h.session != null) {
                 Text(stringResource(R.string.call_in_progress), style = MaterialTheme.typography.labelLarge,
                     color = Color(0xFFDAFBB8), modifier = Modifier.padding(top = 6.dp))
@@ -347,23 +347,22 @@ private fun HeroCard(h: HealthState, settings: GatewaySettings, setTakeover: (Bo
 }
 
 @Composable
-private fun GatewayChecks(rt: GatewayRuntime, h: HealthState) {
+private fun GatewayChecks(rt: GatewayRuntime, h: HealthState, settings: GatewaySettings) {
     val battery by rt.battery.collectAsState()
+    val context = LocalContext.current
     val b = battery
     val helperReady = h.shizuku == ShizukuConnector.State.CONNECTED
     GroupCard(stringResource(R.string.pbx_gateway_checks)) {
-        StatusRow(Icons.Rounded.Shield, stringResource(R.string.shizuku_helper),
-            if (helperReady) stringResource(R.string.running) else stringResource(R.string.not_running,
-                h.shizukuDetail.ifBlank { h.shizuku.name }), helperReady)
-        if (h.shizuku == ShizukuConnector.State.PERMISSION_REQUIRED || h.shizuku == ShizukuConnector.State.PERMISSION_DENIED) {
-            FilledTonalButton(onClick = { rt.shizuku.requestPermission() }, modifier = Modifier.padding(start = 56.dp, bottom = 8.dp)) {
-                Text(stringResource(R.string.allow_shizuku))
-            }
+        StatusRow(Icons.Rounded.Shield, "Shizuku", stringResource(shizukuStatus(h.shizuku)), helperReady)
+        if (settings.takeover && !helperReady) {
+            Column(Modifier.padding(start = 56.dp, bottom = 8.dp, end = 20.dp)) { ShizukuAction(rt, h.shizuku) }
         }
+        StatusRow(Icons.AutoMirrored.Rounded.PhoneForwarded, stringResource(R.string.gateway_call_access),
+            stringResource(callStatus(context, h, settings)), h.callAccessReady)
         StatusRow(Icons.Rounded.Smartphone, stringResource(R.string.pbx_sip_registration),
-            if (h.sip.ready) stringResource(R.string.connected) else h.sip.detail.replaceFirstChar { it.uppercase() }, h.sip.ready)
+            stringResource(sipStatus(h, settings)), h.sip.ready)
         StatusRow(Icons.Rounded.GraphicEq, stringResource(R.string.call_audio),
-            if (h.audioReady) stringResource(R.string.ready) else stringResource(R.string.not_ready), h.audioReady)
+            stringResource(audioStatus(h, settings)), h.audioReady)
         val batteryIcon = when {
             b?.charging == true -> Icons.Rounded.BatteryChargingFull
             b != null && b.percent <= 20 -> Icons.Rounded.BatteryAlert
@@ -388,54 +387,6 @@ private fun LocalAudioCard(rt: GatewayRuntime, muteEarpiece: Boolean) {
 }
 
 @Composable
-private fun RoutingCard(rt: GatewayRuntime, settings: GatewaySettings, waiting: Boolean) {
-    var target by rememberSaveable(settings.inboundTarget) { mutableStateOf(settings.inboundTarget) }
-    var prefixes by rememberSaveable(settings.allowedPrefixes) { mutableStateOf(settings.allowedPrefixes) }
-    var busy by rememberSaveable(settings.busyPolicy) { mutableStateOf(settings.busyPolicy) }
-    val changed = target != settings.inboundTarget || prefixes != settings.allowedPrefixes || busy != settings.busyPolicy
-    GroupCard(stringResource(R.string.pbx_inbound)) {
-        Text(stringResource(if (settings.serverMode) R.string.pbx_local_inbound else R.string.pbx_external_inbound),
-            style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp))
-        if (!settings.serverMode) {
-            OutlinedTextField(target, { target = it }, singleLine = true,
-                label = { Text(stringResource(R.string.pbx_inbound_target)) },
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp))
-        }
-        Text(stringResource(R.string.pbx_busy_title), style = MaterialTheme.typography.titleSmall,
-            modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp))
-        BusyPolicy.entries.forEach { policy ->
-            ListItem(
-                modifier = Modifier.clickable { busy = policy },
-                colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                headlineContent = { Text(stringResource(if (policy == BusyPolicy.REJECT) R.string.pbx_busy_reject else R.string.pbx_busy_local)) },
-                trailingContent = { RadioButton(selected = busy == policy, onClick = null) },
-            )
-        }
-    }
-    Spacer(Modifier.height(12.dp))
-    GroupCard(stringResource(R.string.pbx_outbound)) {
-        Text(stringResource(R.string.pbx_outbound_detail), style = MaterialTheme.typography.bodyMedium,
-            modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp))
-        OutlinedTextField(prefixes, { prefixes = it }, singleLine = true,
-            label = { Text(stringResource(R.string.pbx_allowed_prefixes)) },
-            supportingText = { Text(stringResource(R.string.pbx_prefix_hint)) },
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii),
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp))
-    }
-    Button(
-        onClick = { rt.applySettings(settings.copy(inboundTarget = target.trim(), allowedPrefixes = prefixes.trim(), busyPolicy = busy)) },
-        enabled = changed && !waiting,
-        modifier = Modifier.padding(top = 12.dp),
-    ) {
-        Text(stringResource(R.string.pbx_save_routes))
-    }
-    if (waiting) {
-        Text(stringResource(R.string.pbx_routes_pending), style = MaterialTheme.typography.bodySmall,
-            modifier = Modifier.padding(top = 8.dp))
-    }
-}
-
-@Composable
 internal fun GroupCard(title: String, content: @Composable () -> Unit) {
     Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(18.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
@@ -448,7 +399,7 @@ internal fun GroupCard(title: String, content: @Composable () -> Unit) {
 }
 
 @Composable
-private fun StatusRow(icon: ImageVector, title: String, detail: String, ok: Boolean, neutralWhenOk: Boolean = false) {
+internal fun StatusRow(icon: ImageVector, title: String, detail: String, ok: Boolean, neutralWhenOk: Boolean = false) {
     ListItem(
         colors = ListItemDefaults.colors(containerColor = Color.Transparent),
         leadingContent = { Icon(icon, null, tint = MaterialTheme.colorScheme.onSurfaceVariant) },
@@ -486,8 +437,9 @@ private fun NetworkCard(addresses: List<Pair<Int, String>>, port: Int) {
 }
 
 @Composable
-private fun SecurityCard(rt: GatewayRuntime, current: String) {
+private fun SecurityCard(rt: GatewayRuntime, settings: GatewaySettings) {
     val ctx = LocalContext.current
+    val current = settings.registrarPassword
     var showQr by remember { mutableStateOf(false) }
     var qrPassword by remember { mutableStateOf("") }
     var confirmReset by remember { mutableStateOf(false) }
@@ -510,7 +462,7 @@ private fun SecurityCard(rt: GatewayRuntime, current: String) {
         }
     }
     if (showQr) {
-        val uri = remember(qrPassword) { rt.pairing.pairingUri(qrPassword) }
+        val uri = remember(qrPassword, settings.localTlsPort) { rt.pairing.pairingUri(qrPassword, settings.localTlsPort) }
         val bmp = remember(uri) { qrBitmap(uri, 720) }
         AlertDialog(
             onDismissRequest = { showQr = false },
@@ -520,7 +472,7 @@ private fun SecurityCard(rt: GatewayRuntime, current: String) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Image(bmp.asImageBitmap(), stringResource(R.string.pairing_code), Modifier.size(260.dp).clip(RoundedCornerShape(12.dp)))
                     Spacer(Modifier.height(12.dp))
-                    Text(stringResource(R.string.pairing_steps) +
+                    Text(stringResource(R.string.pairing_steps) + "\n\n" +
                         stringResource(R.string.pairing_password), style = MaterialTheme.typography.bodySmall)
                 }
             },
@@ -545,31 +497,13 @@ private fun qrBitmap(text: String, size: Int): Bitmap {
     return Bitmap.createBitmap(px, size, size, Bitmap.Config.ARGB_8888)
 }
 
-@Composable
-private fun ActivityCard(log: List<String>) {
-    var open by remember { mutableStateOf(false) }
-    GroupCard(stringResource(R.string.recent_activity)) {
-        ListItem(
-            modifier = Modifier.clickable { open = !open },
-            colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-            leadingContent = { Icon(Icons.AutoMirrored.Rounded.ReceiptLong, null, tint = MaterialTheme.colorScheme.onSurfaceVariant) },
-            headlineContent = { Text(log.lastOrNull()?.substringAfter(' ')?.take(60) ?: stringResource(R.string.no_activity)) },
-            supportingContent = { Text(if (open) stringResource(R.string.hide_log) else stringResource(R.string.show_log)) },
-            trailingContent = { Icon(if (open) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore, null) },
-        )
-        AnimatedVisibility(open) {
-            Text(log.takeLast(40).reversed().joinToString("\n"), fontFamily = FontFamily.Monospace, fontSize = 11.sp,
-                lineHeight = 14.sp, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp))
-        }
-    }
-}
-
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun AdvancedScaffold(onBack: () -> Unit, content: @Composable (Modifier) -> Unit) {
-    Scaffold(topBar = {
-        TopAppBar(title = { Text(stringResource(R.string.advanced_settings), maxLines = 1, overflow = TextOverflow.Ellipsis) },
-            navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, stringResource(R.string.pbx_back)) } })
+internal fun GatewaySubpage(title: Int, onBack: () -> Unit, content: @Composable (Modifier) -> Unit) {
+    Scaffold(containerColor = MaterialTheme.colorScheme.background, topBar = {
+        TopAppBar(title = { Text(stringResource(title), fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+            navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, stringResource(R.string.pbx_back)) } },
+            colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface))
     }) { pad -> content(Modifier.padding(pad)) }
 }
 

@@ -19,6 +19,7 @@ import io.github.sparkcyf.voicesipagent.voice.EndpointStatusListener
 import io.github.sparkcyf.voicesipagent.voice.HangupCause
 import io.github.sparkcyf.voicesipagent.voice.IncomingCallHandler
 import io.github.sparkcyf.voicesipagent.voice.LegDirection
+import io.github.sparkcyf.voicesipagent.voice.LegState
 import io.github.sparkcyf.voicesipagent.voice.Party
 import io.github.sparkcyf.voicesipagent.voice.redactNumber
 import java.util.concurrent.CopyOnWriteArrayList
@@ -50,11 +51,17 @@ class CellularEndpoint(
 
     /** Legs we own, keyed by Telecom call. Main thread only. */
     private val legs = HashMap<Call, CellularLeg>()
+    // Retain ownership while a disconnect is still in flight, even after its bridge leg ends.
+    private val claimed = mutableSetOf<Call>()
     private val observed = LinkedHashMap<Call, Call.Callback>()
+    private val waiting = mutableSetOf<Call>()
+    private val rejecting = mutableSetOf<Call>()
     private val mute = MuteLease<CellularLeg, GatewayInCallService>(
         { it.microphoneMuted }, { svc, value -> svc.setMuted(value) })
     @Volatile private var closed = false
     @Volatile var hasCalls = false; private set
+    @Volatile var inboundRouteAvailable: () -> Boolean = { true }
+    @Volatile var rejectSecondIncoming = false
     var onCallsChanged: ((CallSnapshot) -> Unit)? = null
 
     /** Outbound placements waiting for Telecom's onCallAdded. Main thread only. */
@@ -141,12 +148,19 @@ class CellularEndpoint(
             leg.failPlacement(HangupCause.BUSY)
             return
         }
+        val account = sim?.let { slot ->
+            runCatching { simResolver?.handleFor(slot) }.getOrNull() ?: run {
+                log("requested SIM $slot is unavailable")
+                leg.failPlacement(HangupCause.UNAVAILABLE)
+                return
+            }
+        }
         val p = Pending(leg, digits, SystemClock.elapsedRealtime())
         pending += p
         reportCalls()
         try {
             val extras = Bundle()
-            sim?.let { s -> runCatching { simResolver?.handleFor(s) }.getOrNull() }?.let {
+            account?.let {
                 extras.putParcelable(android.telecom.TelecomManager.EXTRA_PHONE_ACCOUNT_HANDLE, it)
                 log("placing on SIM $sim")
             }
@@ -207,14 +221,23 @@ class CellularEndpoint(
                     return
                 }
                 pending -= match
+                claimed += call
                 if (!match.leg.stopping) legs[call] = match.leg
                 match.leg.bind(call)
             }
             Call.Details.DIRECTION_INCOMING -> {
                 val h = handler
+                if (status.ready && call.telecomState == Call.STATE_RINGING &&
+                    isCellular(call) && legs.values.any { it.state == LegState.CONNECTED }) {
+                    waiting.add(call)
+                    if (rejectSecondIncoming) rejectBusyIncoming(call)
+                    reconcileCalls()
+                    reportCalls()
+                    return
+                }
                 if (h == null || !status.ready || call.telecomState != Call.STATE_RINGING || legs.isNotEmpty() ||
                     pending.isNotEmpty() || hasForeignCall(except = call) || !isCellular(call) ||
-                    (number.isNotEmpty() && isEmergencyNumber(number))) {
+                    (number.isNotEmpty() && isEmergencyNumber(number)) || !inboundRouteAvailable()) {
                     log("leaving incoming call ${redactNumber(number)} to the phone app")
                     reconcileCalls(); reportCalls()
                     return
@@ -223,6 +246,7 @@ class CellularEndpoint(
                     ?: number.takeIf { it.isNotEmpty() }?.let { n -> runCatching { contactResolver?.invoke(n) }.getOrNull() }
                 val sim = runCatching { simResolver?.slotOf(details.accountHandle) }.getOrNull()
                 val leg = CellularLeg("c${ids.getAndIncrement()}", LegDirection.INBOUND, Party(number.ifEmpty { null }, shownName, sim), null, this, main)
+                claimed += call
                 legs[call] = leg
                 leg.bind(call)
                 log("incoming cellular call ${redactNumber(number)} -> gateway (leg ${leg.id})")
@@ -235,6 +259,9 @@ class CellularEndpoint(
 
     internal fun onCallRemoved(source: GatewayInCallService, call: Call) {
         if (source !== service) return
+        claimed.remove(call)
+        waiting.remove(call)
+        rejecting.remove(call)
         observed.remove(call)?.let { runCatching { call.unregisterCallback(it) } }
         legs.remove(call)?.onRemoved()
         reportCalls()
@@ -264,12 +291,12 @@ class CellularEndpoint(
 
     internal fun canTap(leg: CellularLeg): Boolean = !closed && !leg.stopping && status.ready && service != null &&
         leg.call?.let { legs[it] === leg && it.telecomState == Call.STATE_ACTIVE && isCellular(it) } == true &&
-        observed.keys.count { it.telecomState != Call.STATE_DISCONNECTED } == 1
+        audioRelevantCalls() == 1
 
     /** Like [canTap], for an outgoing call that is still dialing (early media). */
     internal fun canTapEarly(leg: CellularLeg): Boolean = !closed && !leg.stopping && status.ready && service != null &&
         leg.call?.let { legs[it] === leg && it.telecomState == Call.STATE_DIALING && isCellular(it) } == true &&
-        observed.keys.count { it.telecomState != Call.STATE_DISCONNECTED } == 1
+        audioRelevantCalls() == 1
 
     internal fun acquireMute(leg: CellularLeg): Boolean {
         if (!canTap(leg)) return false
@@ -281,8 +308,26 @@ class CellularEndpoint(
         mute.release(leg)
     }
 
+    private fun rejectBusyIncoming(call: Call) {
+        // Telecom reports the rejection asynchronously. A still-ringing rejected call is harmless,
+        // but if Android connects it anyway the existing protection below must stop the modem tap.
+        rejecting.add(call)
+        runCatching { call.reject(false, null) }
+            .onSuccess { log("rejected second cellular call while gateway is busy") }
+            .onFailure {
+                rejecting.remove(call)
+                log("unable to reject second cellular call: ${it.javaClass.simpleName}")
+            }
+    }
+
+    private fun audioRelevantCalls() = observed.keys.count { call ->
+        val state = call.telecomState
+        state != Call.STATE_DISCONNECTED &&
+            !(call in waiting && (state == Call.STATE_RINGING || state == Call.STATE_DISCONNECTING))
+    }
+
     private fun reconcileCalls() {
-        if (observed.keys.count { it.telecomState != Call.STATE_DISCONNECTED } > 1) {
+        if (audioRelevantCalls() > 1) {
             legs.values.toList().forEach { it.abortAudio("additional call makes telephony routing unsafe") }
         }
         legs.values.toList().filter { it.call?.let(::isCellular) != true }.forEach {
@@ -306,8 +351,11 @@ class CellularEndpoint(
             runCatching { it.onServiceLost(reason) }.onFailure { log("call cleanup failed: ${it.javaClass.simpleName}") }
         }
         legs.clear()
+        claimed.clear()
         observed.forEach { (call, callback) -> runCatching { call.unregisterCallback(callback) } }
         observed.clear()
+        waiting.clear()
+        rejecting.clear()
         // Retain cancelled placement matches until their existing timeout or a late call report.
         reportCalls()
     }
@@ -338,6 +386,20 @@ class CellularEndpoint(
 
         val isInCallServiceBound: Boolean get() = service != null
         val boundServiceDescription: String? get() = service?.serviceDescription
+
+        /** For InCallService UI callbacks on the main thread. */
+        fun handlesCall(call: Call): Boolean =
+            current?.let { call in it.claimed || call in it.rejecting } == true
+
+        /** Standby dialer and companion bindings can receive different wrappers of the same call. */
+        fun canControlLocally(source: GatewayInCallService, call: Call): Boolean {
+            if (managedServices[source] != true || handlesCall(call)) return false
+            val endpoint = current ?: return true
+            if (service === source) return call in endpoint.observed
+            if (endpoint.claimed.isNotEmpty() || endpoint.pending.isNotEmpty() || endpoint.rejecting.isNotEmpty()) return false
+            return call.telecomState != Call.STATE_RINGING || !endpoint.status.ready || endpoint.handler == null ||
+                !endpoint.isCellular(call) || !endpoint.inboundRouteAvailable()
+        }
 
         internal fun attachManagedService(s: GatewayInCallService, dialer: Boolean) {
             managedServices[s] = dialer

@@ -112,6 +112,15 @@ internal class SipCall(
 
     override fun hangup(cause: HangupCause) = ua.post { doHangup(cause) }
 
+    /** Called by the SIP executor once it will no longer wait for transaction replies. */
+    internal fun closeForShutdown() {
+        try {
+            if (state != LegState.ENDED) end(HangupCause.NORMAL)
+        } finally {
+            finish()
+        }
+    }
+
     override fun sendDtmf(digit: Char, durationMs: Int) {
         rtp?.sendDtmf(digit, durationMs)
     }

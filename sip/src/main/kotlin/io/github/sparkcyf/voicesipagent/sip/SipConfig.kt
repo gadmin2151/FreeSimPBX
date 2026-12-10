@@ -72,6 +72,8 @@ data class SipConfig(
     /** Use individual accounts for the gateway's standard SIP/UDP clients. */
     val useRegistrarAccounts: Boolean = false,
     val registrarAccounts: Map<String, String> = emptyMap(),
+    /** Selected local accounts for inbound calls. Null rings every registered client. */
+    val inboundExtensions: Set<String>? = null,
 ) {
     override fun toString() = "SipConfig(account=$account, serverMode=$serverMode, localPort=$localPort)"
 }

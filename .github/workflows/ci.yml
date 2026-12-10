@@ -29,7 +29,7 @@ jobs:
           distribution: temurin
           java-version: 17
       - uses: gradle/actions/setup-gradle@v4
-      - run: .github/scripts/gradle-retry.sh :app:assembleDebug
+      - run: .github/scripts/gradle-retry.sh :app:assembleDebug :app:testDebugUnitTest :telephony:testDebugUnitTest
       - name: Check gateway APK permissions
         shell: bash
         run: |

@@ -9,15 +9,18 @@ import io.github.sparkcyf.voicesipagent.voice.IncomingCallHandler
 import io.github.sparkcyf.voicesipagent.voice.LegDirection
 import io.github.sparkcyf.voicesipagent.voice.Party
 import io.github.sparkcyf.voicesipagent.voice.redactNumber
+import java.net.BindException
 import java.net.DatagramSocket
 import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.security.SecureRandom
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
+import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.ScheduledFuture
 import java.util.concurrent.ScheduledThreadPoolExecutor
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * A single-account SIP user agent over UDP, exposed to the rest of the app as a [CallEndpoint].
@@ -31,14 +34,18 @@ class SipUserAgent(
 ) : CallEndpoint {
     override val name: String = "sip"
 
-    private val executor = ScheduledThreadPoolExecutor(1) { r -> Thread(r, "sip-ua").apply { isDaemon = true } }
+    @Volatile private var workerThread: Thread? = null
+    private val executor = ScheduledThreadPoolExecutor(1) { r ->
+        Thread(r, "sip-ua").apply { isDaemon = true; workerThread = this }
+    }
         .apply {
             removeOnCancelPolicy = true
             executeExistingDelayedTasksAfterShutdownPolicy = false
             continueExistingPeriodicTasksAfterShutdownPolicy = false
         }
     private val random = SecureRandom()
-    internal lateinit var transport: SipTransport
+    @Volatile private var activeTransport: SipTransport? = null
+    internal val transport: SipTransport get() = checkNotNull(activeTransport) { "SIP transport is not open" }
     private lateinit var serverAddr: InetSocketAddress
     private val isTlsClient get() = !config.serverMode && config.tls != null
     internal var localIp: String = "0.0.0.0"
@@ -46,12 +53,12 @@ class SipUserAgent(
     internal val localPort: Int get() = transport.localPort
     /** Client mode: source address of the current TLS connection, if connected. */
     val tlsClientLocalAddress: InetAddress?
-        get() = (if (::transport.isInitialized) transport as? TlsClientTransport else null)?.localAddress
+        get() = (activeTransport as? TlsClientTransport)?.localAddress
 
     /** Server mode: actual TLS listening port (useful when [TlsSettings.port] is 0). */
-    val tlsPort: Int? get() = (if (::transport.isInitialized) transport as? ServerTransport else null)?.tlsPort
+    val tlsPort: Int? get() = (activeTransport as? ServerTransport)?.tlsPort
     /** Server mode: actual UDP listening port, if UDP is enabled. */
-    val udpPort: Int? get() = (if (::transport.isInitialized) transport as? ServerTransport else null)?.udpPort
+    val udpPort: Int? get() = (activeTransport as? ServerTransport)?.udpPort
 
     private val clientTxs = HashMap<String, ClientTransaction>()
     private val serverTxs = HashMap<String, ServerTransaction>()
@@ -82,6 +89,9 @@ class SipUserAgent(
     private var regAuthAttempts = 0
     private var started = false
     private var stopping = false
+    private var finishingStop = false
+    private val stopRequested = AtomicBoolean()
+    private val stopComplete = CountDownLatch(1)
 
     // Registrar auth (server mode). All touched only from the single sip-ua executor thread.
     private val issuedNonces = HashMap<String, Long>()          // nonce -> issuedAt (ms)
@@ -111,6 +121,8 @@ class SipUserAgent(
     fun isRegisteredAddress(ip: String) = bindings.values.any { it.addr.address.hostAddress == ip }
     /** Number of phones registered right now (server mode). */
     val registeredPhones: Int get() = bindings.size
+    val registeredExtensions: Set<String> get() =
+        bindings.values.mapNotNullTo(mutableSetOf()) { it.accountName }
     /** Addresses of the phones registered now (server mode). */
     val phoneAddresses: List<String> get() = bindings.values.mapNotNull { it.addr.address?.hostAddress }.distinct()
     private fun bindingFor(from: InetSocketAddress): PhoneBinding? {
@@ -124,6 +136,18 @@ class SipUserAgent(
         config.serverMode && config.useRegistrarAccounts && !transport.reliableFor(from)
 
     private fun pairedBindings() = bindings.values.filterNot { it.managedAccount }
+
+    @Volatile private var inboundExtensions = config.inboundExtensions?.toSet()
+
+    fun setInboundExtensions(extensions: Set<String>?) {
+        inboundExtensions = extensions?.toSet()
+    }
+
+    fun hasInboundDestination(): Boolean = if (config.serverMode) {
+        val selected = inboundExtensions
+        bindings.values.any { selected == null || it.accountName in selected }
+    } else status.ready
+
 
     /** Replace managed credentials without interrupting other registrations or ongoing calls. */
     fun updateRegistrarAccounts(accounts: Map<String, String>) {
@@ -140,29 +164,29 @@ class SipUserAgent(
     // ---------------------------------------------------------------- lifecycle
 
     fun start() = post {
-        if (started) return@post
-        started = true
-        stopping = false
-        val handler: (SipMessage, InetSocketAddress) -> Unit = { msg, from -> post { onMessage(msg, from) } }
-        if (config.serverMode) {
-            if (config.useRegistrarAccounts && !config.udpEnabled && config.tls == null) {
-                started = false
-                setStatus(false, "no enabled SIP transport")
-                return@post
-            }
-            val udp = if (config.udpEnabled || config.tls == null) {
-                UdpSipTransport(config.localPort, log, config.sourceFilter, handler)
-            } else null
-            val tls = config.tls?.let {
-                TlsServerTransport(it.port, it.sslContext, log, config.sourceFilter, handler) { addr ->
-                    post { bindings.values.filter { b -> b.addr == addr }.forEach { b -> dropBinding(b.ip, "disconnected") } }
-                }
-            }
-            transport = ServerTransport(udp, tls)
-            executor.scheduleWithFixedDelay({ (transport as? ServerTransport)?.reapIdle(15 * 60_000L) }, 15, 15, TimeUnit.SECONDS)
-        } else if (config.tls != null) {
-            resolve()
-            transport = TlsClientTransport(serverAddr, config.tls.sslContext, log, handler,
+        if (started || stopRequested.get()) return@post
+        if (config.serverMode && config.useRegistrarAccounts && !config.udpEnabled && config.tls == null) {
+            setStatus(false, "no enabled SIP transport")
+            return@post
+        }
+        try {
+            startTransport()
+        } catch (e: Exception) {
+            closeTransport()
+            val detail = if (e is BindException) e.message.orEmpty() else "start failed: ${e.message}"
+            log.warn(detail, e)
+            setStatus(false, detail)
+        }
+    }
+
+    private fun startTransport() {
+        val handler: (SipMessage, InetSocketAddress) -> Unit = { msg, from ->
+            post { if (started) onMessage(msg, from) }
+        }
+        if (!config.serverMode) resolve()
+        val candidate = when {
+            config.serverMode -> openServerTransport(handler)
+            config.tls != null -> TlsClientTransport(serverAddr, config.tls.sslContext, log, handler,
                 onDisconnected = {
                     post {
                         if (stopping || !started) return@post
@@ -173,44 +197,113 @@ class SipUserAgent(
                 },
                 onConnectFailed = { post { if (!stopping && started && !status.ready) setStatus(false, "unreachable") } },
             )
-            val ka = config.keepAliveSec.toLong().coerceAtLeast(15)
-            executor.scheduleWithFixedDelay({ (transport as? TlsClientTransport)?.keepAlive(20_000) }, ka, ka, TimeUnit.SECONDS)
-        } else {
-            transport = UdpSipTransport(config.localPort, log, null, handler)
+            else -> UdpSipTransport(config.localPort, log, null, handler)
         }
-        transport.start()
+        activeTransport = candidate
+        candidate.start()
+        started = true
         if (config.serverMode) {
             resolveLocal()
             log.info("server mode on $localIp:$localPort; waiting for a phone to register")
+            executor.scheduleWithFixedDelay({ (candidate as ServerTransport).reapIdle(15 * 60_000L) }, 15, 15, TimeUnit.SECONDS)
             setStatus(false, "waiting for phone to register")
         } else {
-            resolve()
-            (transport as? TlsClientTransport)?.localAddress?.hostAddress?.let { localIp = it }
+            if (candidate is TlsClientTransport) {
+                candidate.localAddress?.hostAddress?.let { localIp = it }
+                val ka = config.keepAliveSec.toLong().coerceAtLeast(15)
+                executor.scheduleWithFixedDelay({ candidate.keepAlive(20_000) }, ka, ka, TimeUnit.SECONDS)
+            }
             log.info("started on $localIp:$localPort -> ${account.server}:${account.port}${if (isTlsClient) " (TLS)" else ""}")
             register()
         }
-        executor.scheduleWithFixedDelay({ checkMedia() }, 5, 5, TimeUnit.SECONDS)
+        if (!executor.isShutdown) executor.scheduleWithFixedDelay({ checkMedia() }, 5, 5, TimeUnit.SECONDS)
     }
 
-    /** Unregisters, hangs up all calls and releases sockets. Blocks up to [timeoutMs]. */
+    private fun openServerTransport(handler: (SipMessage, InetSocketAddress) -> Unit): ServerTransport {
+        val udp = if (config.udpEnabled || config.tls == null) {
+            UdpSipTransport(config.localPort, log, config.sourceFilter, handler)
+        } else null
+        try {
+            val tls = config.tls?.let {
+                TlsServerTransport(it.port, it.sslContext, log, config.sourceFilter, handler) { addr ->
+                    post {
+                        if (started && !stopping) {
+                            bindings.values.filter { b -> b.addr == addr }.forEach { b -> dropBinding(b.ip, "disconnected") }
+                        }
+                    }
+                }
+            }
+            return ServerTransport(udp, tls)
+        } catch (e: Throwable) {
+            udp?.close()
+            throw e
+        }
+    }
+
+    /** Gives the remote registration up to [timeoutMs] to end, then waits for local sockets to close. */
     fun stop(timeoutMs: Long = 2000) {
-        val done = CountDownLatch(1)
-        post {
-            if (!started) { done.countDown(); return@post }
-            stopping = true
-            calls.values.toList().forEach { it.hangup(HangupCause.NORMAL) }
-            regRefresh?.cancel(false)
+        if (Thread.currentThread() === workerThread) {
+            stopRequested.set(true)
+            finishStop()
+            return
+        }
+        var interrupted = false
+        try {
+            if (stopRequested.compareAndSet(false, true)) {
+                val unregistered = CountDownLatch(1)
+                post { beginStop(unregistered) }
+                try {
+                    unregistered.await(timeoutMs, TimeUnit.MILLISECONDS)
+                } catch (_: InterruptedException) {
+                    interrupted = true
+                } finally {
+                    post(::finishStop)
+                }
+            }
+            while (true) {
+                try {
+                    stopComplete.await()
+                    break
+                } catch (_: InterruptedException) {
+                    interrupted = true
+                }
+            }
+        } finally {
+            if (interrupted) Thread.currentThread().interrupt()
+        }
+    }
+
+    private fun beginStop(unregistered: CountDownLatch) {
+        stopping = true
+        calls.values.toList().forEach { it.hangup(HangupCause.NORMAL) }
+        regRefresh?.cancel(false)
+        if (!started || config.serverMode) unregistered.countDown()
+        else sendRegister(0, null) { unregistered.countDown() }
+    }
+
+    private fun finishStop() {
+        if (finishingStop) return
+        finishingStop = true
+        stopping = true
+        try {
+            closeTransport()
+            calls.values.toList().forEach { call ->
+                runCatching { call.closeForShutdown() }.onFailure { log.warn("SIP call cleanup failed", it) }
+            }
             bindings.values.forEach { it.expiry?.cancel(false) }
             bindings.clear()
-            if (config.serverMode) done.countDown() else sendRegister(0, null) { done.countDown() }
-        }
-        done.await(timeoutMs, TimeUnit.MILLISECONDS)
-        post {
-            if (::transport.isInitialized) transport.close()
-            started = false
             setStatus(false, "stopped")
+        } finally {
+            executor.shutdown()
+            stopComplete.countDown()
         }
-        executor.shutdown()
+    }
+
+    private fun closeTransport() {
+        val previous = activeTransport
+        activeTransport = null
+        started = false
+        runCatching { previous?.close() }.onFailure { log.warn("SIP transport close failed", it) }
     }
 
     /** Call when the network changes: refreshes our address and re-registers. */
@@ -234,7 +327,13 @@ class SipUserAgent(
     }
 
     override fun dial(target: String, caller: Party): CallLeg {
-        val phones = if (config.serverMode) bindings.values.sortedByDescending { it.since } else emptyList()
+        val selected = inboundExtensions
+        val phones = if (config.serverMode) {
+            bindings.values.filter { selected == null || it.accountName in selected }.sortedByDescending { it.since }
+        } else emptyList()
+        if (config.serverMode && phones.isEmpty()) {
+            return ForkedCall(newCallId().take(8), Party(target), target).apply { hangup(HangupCause.UNAVAILABLE) }
+        }
         if (phones.size > 1) {
             // Several main phones: ring them all, first to answer gets the call (forking, RFC 3261 §16).
             val fork = ForkedCall(newCallId().take(8), Party(target), target)
@@ -312,7 +411,7 @@ class SipUserAgent(
         regRefresh?.cancel(false)
         regAuthAttempts = 0
         setStatus(false, "registering")
-        sendRegister(config.registerExpiresSec, null)
+        if (started && !stopping) sendRegister(config.registerExpiresSec, null)
     }
 
     private fun sendRegister(expires: Int, auth: Pair<String, String>?, onDone: (() -> Unit)? = null) {
@@ -380,7 +479,9 @@ class SipUserAgent(
         val s = EndpointStatus(ready, detail)
         if (s == status) return
         status = s
-        statusListeners.forEach { it.onStatusChanged(this, s) }
+        statusListeners.forEach { listener ->
+            runCatching { listener.onStatusChanged(this, s) }.onFailure { log.warn("SIP status listener failed", it) }
+        }
     }
 
     internal fun authorizationFor(r: SipResponse, method: String, uri: String): Pair<String, String>? {
@@ -754,13 +855,16 @@ class SipUserAgent(
     // ---------------------------------------------------------------- helpers used by SipCall
 
     internal fun post(block: () -> Unit) {
-        if (executor.isShutdown) return
-        executor.execute {
-            try {
-                block()
-            } catch (t: Throwable) {
-                log.warn("UA task failed", t)
+        try {
+            executor.execute {
+                try {
+                    block()
+                } catch (t: Throwable) {
+                    log.warn("UA task failed", t)
+                }
             }
+        } catch (_: RejectedExecutionException) {
+            // The SIP agent has already shut down.
         }
     }
 

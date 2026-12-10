@@ -15,6 +15,7 @@ import android.os.Build
 import android.os.PowerManager
 import android.telecom.TelecomManager
 import androidx.core.content.ContextCompat
+import io.github.sparkcyf.voicesipagent.privileged.ShizukuConnector.State
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -65,7 +66,7 @@ class GatewayService : Service() {
         // Recheck at each start, including sticky restarts and rapid off/on transitions.
         if (!foreground) {
             try {
-                promote(runtime.health.value)
+                promote(runtime.health.value, runtime.settings)
             } catch (e: Exception) {
                 AppLog.w("could not promote gateway service", e)
                 stopGateway(startId)
@@ -76,21 +77,23 @@ class GatewayService : Service() {
         if (statusJob == null) {
             val nm = getSystemService(NotificationManager::class.java)
             statusJob = scope.launch {
-                runtime.health.map { it.needsForegroundService to summary(it) }.distinctUntilChanged().collect { (needed, text) ->
-                    if (needed) nm.notify(NOTIFICATION_ID, build(text)) else stopGateway()
+                runtime.health.map { it.needsForegroundService to summary(it, runtime.settings) }.distinctUntilChanged().collect { (needed, text) ->
+                    // The runtime owns service start/stop. A queued off snapshot must not stop
+                    // a service after the user has already switched the gateway back on.
+                    if (needed) nm.notify(NOTIFICATION_ID, build(text))
                 }
             }
         }
         return START_STICKY
     }
 
-    private fun promote(health: HealthState) {
+    private fun promote(health: HealthState, settings: GatewaySettings) {
         val nm = getSystemService(NotificationManager::class.java)
         nm.createNotificationChannel(NotificationChannel(CHANNEL, getString(R.string.notification_status), NotificationManager.IMPORTANCE_LOW))
         if (Build.VERSION.SDK_INT >= 34) {
-            startForeground(NOTIFICATION_ID, build(summary(health)), ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
+            startForeground(NOTIFICATION_ID, build(summary(health, settings)), ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
         } else {
-            startForeground(NOTIFICATION_ID, build(summary(health)))
+            startForeground(NOTIFICATION_ID, build(summary(health, settings)))
         }
         foreground = true
         acquireWakeLock()
@@ -131,14 +134,17 @@ class GatewayService : Service() {
         wakeLock = null
     }
 
-    private fun summary(h: HealthState): String = when {
-        h.session != null -> getString(R.string.notification_in_call, h.session)
+    private fun summary(h: HealthState, settings: GatewaySettings): String = when {
+        h.session != null -> getString(R.string.notification_cell_active)
         !h.takeover && h.holdsDialer -> getString(R.string.notification_dialer_still_default)
         !h.takeover -> getString(R.string.notification_takeover_off)
+        !hasPhonePermissions(this) -> getString(R.string.gateway_phone_permission_missing)
+        h.shizuku != State.CONNECTED -> getString(shizukuStatus(h.shizuku))
+        !h.callAccessReady -> getString(callStatus(this, h, settings))
+        !h.audioReady -> getString(audioStatus(h, settings))
         h.loopbackTest -> getString(R.string.notification_loopback)
-        !h.privilegedReady -> getString(R.string.notification_needs_setup, h.shizuku.name.lowercase())
-        !h.sip.ready -> getString(R.string.notification_sip, h.sip.detail)
-        else -> getString(R.string.notification_ready, h.sip.detail)
+        !h.sip.ready -> getString(R.string.notification_sip, getString(sipStatus(h, settings)))
+        else -> getString(R.string.runtime_ready)
     }
 
     private fun build(text: String): Notification {

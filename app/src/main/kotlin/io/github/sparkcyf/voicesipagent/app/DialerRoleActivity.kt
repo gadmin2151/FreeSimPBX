@@ -114,6 +114,6 @@ abstract class DialerRoleActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
-        GatewayRuntime.get(this).refreshCallAccess()
+        GatewayRuntime.get(this).retrySetup()
     }
 }

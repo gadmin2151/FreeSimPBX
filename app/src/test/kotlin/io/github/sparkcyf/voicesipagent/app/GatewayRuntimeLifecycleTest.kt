@@ -4,6 +4,7 @@ import android.app.role.RoleManager
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.net.ConnectivityManager
 import android.os.Bundle
@@ -11,12 +12,11 @@ import android.os.Process
 import android.telecom.TelecomManager
 import android.util.Log
 import io.github.sparkcyf.voicesipagent.gateway.CallBridge
-import io.github.sparkcyf.voicesipagent.pjsua2.PjsipConfig
-import io.github.sparkcyf.voicesipagent.pjsua2.PjsipEndpoint
 import io.github.sparkcyf.voicesipagent.privileged.CallAccess
 import io.github.sparkcyf.voicesipagent.privileged.DialerRoleResult
 import io.github.sparkcyf.voicesipagent.privileged.IPrivilegedService
 import io.github.sparkcyf.voicesipagent.privileged.ShizukuConnector
+import io.github.sparkcyf.voicesipagent.sip.SipUserAgent
 import io.github.sparkcyf.voicesipagent.telephony.CallSnapshot
 import io.github.sparkcyf.voicesipagent.telephony.CellularEndpoint
 import io.github.sparkcyf.voicesipagent.voice.EndpointStatus
@@ -136,7 +136,7 @@ class GatewayRuntimeLifecycleTest {
             f.runtime.restartSip()
             f.drain()
             verify(bridge).stop()
-            verify(endpoint).stop(releaseTransport = true)
+            verify(endpoint).stop()
             verify(f.network).unregisterNetworkCallback(any(ConnectivityManager.NetworkCallback::class.java))
             verify(f.connector).stop()
             verify(f.helper, never()).becomeDefaultDialer(anyString())
@@ -165,6 +165,22 @@ class GatewayRuntimeLifecycleTest {
             assertEquals(1, f.endpoints.constructed().size)
         }
 
+    @Test fun visibleRetryCanRequestAnotherPromotionAfterServiceDestruction(): Unit = Fixture(enabled = true).use { f ->
+        f.promote()
+        clearInvocations(f.context)
+        f.runtime.onForegroundStopped(f.serviceToken)
+        f.drain()
+        verify(f.context, never()).startForegroundService(any(Intent::class.java))
+
+        f.runtime.retrySetup()
+        f.drain()
+        verify(f.context).startForegroundService(any(Intent::class.java))
+        verify(f.connector, times(1)).start()
+        f.serviceToken = Any()
+        f.promote()
+        verify(f.connector, times(2)).start()
+    }
+
     @Test fun oldServiceCannotStopReplacementAndExplicitRestartRecreatesResources(): Unit =
         Fixture(enabled = true).use { f ->
             f.connect()
@@ -173,7 +189,7 @@ class GatewayRuntimeLifecycleTest {
             f.runtime.onServiceCreated(f.serviceToken)
             f.runtime.onForegroundStopped(old)
             f.drain()
-            verify(f.endpoints.constructed().single(), never()).stop(anyLong(), anyBoolean())
+            verify(f.endpoints.constructed().single(), never()).stop(anyLong())
             f.promote()
             f.runtime.onForegroundStopped(f.serviceToken)
             f.drain()
@@ -189,11 +205,11 @@ class GatewayRuntimeLifecycleTest {
         f.runtime.setTakeover(false)
         f.drain()
         assertTrue(f.runtime.health.value.takeoverOffPending)
-        verify(f.endpoints.constructed().single(), never()).stop(anyLong(), anyBoolean())
+        verify(f.endpoints.constructed().single(), never()).stop(anyLong())
         `when`(f.runtime.cellular.hasCalls).thenReturn(false)
         f.callsChanged(CallSnapshot())
         f.drain()
-        verify(f.endpoints.constructed().single()).stop(releaseTransport = true)
+        verify(f.endpoints.constructed().single()).stop()
         verify(f.bridges.constructed().single()).stop()
         assertFalse(f.runtime.health.value.takeover)
         assertFalse(f.runtime.health.value.takeoverOffPending)
@@ -204,7 +220,7 @@ class GatewayRuntimeLifecycleTest {
         private val workerScopes = mutableListOf<AutoCloseable>()
         lateinit var connector: ShizukuConnector
             private set
-        lateinit var endpoints: MockedConstruction<PjsipEndpoint>
+        lateinit var endpoints: MockedConstruction<SipUserAgent>
             private set
         lateinit var bridges: MockedConstruction<CallBridge>
             private set
@@ -225,6 +241,8 @@ class GatewayRuntimeLifecycleTest {
             `when`(context.applicationContext).thenReturn(context)
             `when`(context.packageName).thenReturn("gateway")
             `when`(context.packageManager).thenReturn(mock(PackageManager::class.java))
+            `when`(context.getString(anyInt())).thenReturn("test status")
+            `when`(context.getString(anyInt(), any())).thenReturn("test status")
             `when`(context.getSystemService(TelecomManager::class.java)).thenReturn(telecom)
             `when`(context.getSystemService(RoleManager::class.java)).thenReturn(role)
             `when`(context.getSystemService(ConnectivityManager::class.java)).thenReturn(network)
@@ -243,7 +261,7 @@ class GatewayRuntimeLifecycleTest {
             }
             `when`(helper.setupCallAccess(anyString(), anyBoolean(), anyInt())).thenReturn(mock(Bundle::class.java))
             scopes += mockConstruction(SettingsStore::class.java) { store, _ ->
-                `when`(store.load()).thenReturn(GatewaySettings(takeover = enabled, callAccess = CallAccess.DIALER,
+                `when`(store.load()).thenReturn(GatewaySettings(takeover = enabled, callAccess = CallAccess.DIALER, serverMode = false,
                     server = "pbx.invalid", username = "test", password = "test"))
             }
             scopes += mockConstruction(DialerHandoffStore::class.java) { store, _ ->
@@ -262,6 +280,7 @@ class GatewayRuntimeLifecycleTest {
                 doAnswer { transition(ShizukuConnector.State.BINDING); null }.`when`(mock).start()
                 doAnswer { transition(ShizukuConnector.State.STOPPED); null }.`when`(mock).stop()
             }
+            scopes += mockConstruction(IntentFilter::class.java)
             val constructor = GatewayRuntime::class.java.getDeclaredConstructor(Context::class.java)
             constructor.isAccessible = true
             runtime = constructor.newInstance(context)
@@ -275,9 +294,9 @@ class GatewayRuntimeLifecycleTest {
                 workerScopes += mockStatic(Process::class.java)
                 workerScopes += mockConstruction(ComponentName::class.java)
                 workerScopes += mockConstruction(Intent::class.java)
+                workerScopes += mockConstruction(IntentFilter::class.java)
                 workerScopes += mockConstruction(ConnectivityManager.NetworkCallback::class.java)
-                endpoints = mockConstruction(PjsipEndpoint::class.java) { endpoint, construction ->
-                    `when`(endpoint.config).thenReturn(construction.arguments()[0] as PjsipConfig)
+                endpoints = mockConstruction(SipUserAgent::class.java) { endpoint, _ ->
                     `when`(endpoint.status).thenReturn(EndpointStatus(false, "test endpoint"))
                 }.also { workerScopes += it }
                 bridges = mockConstruction(CallBridge::class.java).also { workerScopes += it }

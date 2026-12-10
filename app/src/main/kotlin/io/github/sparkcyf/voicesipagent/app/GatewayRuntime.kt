@@ -12,6 +12,7 @@ import android.content.pm.PackageManager
 import android.app.role.RoleManager
 import android.Manifest
 import io.github.sparkcyf.voicesipagent.gateway.BridgeSession
+import io.github.sparkcyf.voicesipagent.gateway.BusyPolicy
 import io.github.sparkcyf.voicesipagent.gateway.CallBridge
 import io.github.sparkcyf.voicesipagent.gateway.EchoEndpoint
 import io.github.sparkcyf.voicesipagent.gateway.GatewayConfig
@@ -52,6 +53,9 @@ data class HealthState(
     val privileged: Map<String, Boolean>? = null,
     val privilegedDetail: String = "",
     val sip: EndpointStatus = EndpointStatus(false, "not configured"),
+    val registeredExtensions: Set<String> = emptySet(),
+    val sipUdpPort: Int? = null,
+    val sipTlsPort: Int? = null,
     val takeover: Boolean = true,
     /** Takeover was switched off during a call; it takes effect when that call ends. */
     val takeoverOffPending: Boolean = false,
@@ -137,7 +141,7 @@ class GatewayRuntime private constructor(context: Context) {
         logger = { AppLog.i(it) },
     )
     /** Built-in SIP user agent. */
-    private var sip: CallEndpoint? = null
+    @Volatile private var sip: CallEndpoint? = null
     private val sipAgent: SipUserAgent? get() = sip as? SipUserAgent
     private val _battery = MutableStateFlow(BatteryInfo.read(app))
     val battery: StateFlow<BatteryInfo.State?> = _battery
@@ -200,6 +204,9 @@ class GatewayRuntime private constructor(context: Context) {
             }
         }
         AppLog.i("runtime starting ($settings)")
+        cellular.inboundRouteAvailable = {
+            _health.value.loopbackTest || sipAgent?.hasInboundDestination() == true
+        }
         cellular.simResolver = object : io.github.sparkcyf.voicesipagent.telephony.CellularEndpoint.SimResolver {
             @android.annotation.SuppressLint("MissingPermission")
             override fun slotOf(handle: android.telecom.PhoneAccountHandle?): Int? {
@@ -378,12 +385,18 @@ class GatewayRuntime private constructor(context: Context) {
         // The dialer activity/UI service remain enabled, including when takeover is off.
     }
 
-    fun refreshCallAccess() = worker.execute {
+    fun refreshCallAccess() = refreshCallAccess(retryForeground = false)
+
+    /** A visible user action can retry a service start that Android previously declined. */
+    fun retrySetup() = refreshCallAccess(retryForeground = true)
+
+    private fun refreshCallAccess(retryForeground: Boolean) = worker.execute {
         configureCallAccess()
-        updateReadiness()
+        updateReadiness(retryForeground = retryForeground)
         // Changing companion registration can change binding. Defer app-controlled setup while
         // Telecom has any call, including calls outside the bridge.
         if (gatewayEnabled) {
+            if (retryForeground) shizuku.refresh()
             if (!hasActiveWork()) runSetup() else setupPending = true
         }
     }
@@ -401,18 +414,19 @@ class GatewayRuntime private constructor(context: Context) {
             (info as android.content.pm.ServiceInfo).permission == Manifest.permission.BIND_INCALL_SERVICE)
     }.getOrDefault(false)
 
-    private fun updateReadiness() {
+    private fun updateReadiness(retryForeground: Boolean = false) {
         refreshRoleState()
         val h = _health.value
         val p = h.privileged
+        val callingPermissions = listOf(Manifest.permission.CALL_PHONE, Manifest.permission.READ_PHONE_STATE).all {
+            app.checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED
+        }
         val requirements = CallAccessRequirements(h.effectiveCallAccess, Build.VERSION.SDK_INT,
             h.holdsDialer, h.dialerRoleAvailable,
             componentEnabled(GatewayDialerActivity::class.java, false) && componentEnabled(GatewayDialerService::class.java, true),
             componentEnabled(GatewayInCallService::class.java, true),
             p?.get(HealthKeys.MANAGE_ONGOING_CALLS) == true, p?.get(HealthKeys.COMPANION_OVERRIDE) == true,
-            listOf(Manifest.permission.CALL_PHONE, Manifest.permission.READ_PHONE_STATE).all {
-                app.checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED
-            })
+            callingPermissions)
         val access = requirements.ready
         val audio = when (settings.audioMethod) {
             AudioMethod.OFFICIAL -> p?.get(HealthKeys.REDIRECT_AUDIO) == true
@@ -427,8 +441,9 @@ class GatewayRuntime private constructor(context: Context) {
                 app.getString(R.string.runtime_wait_default) else app.getString(R.string.runtime_wait_restore)
             !h.takeover -> if (h.holdsDialer) app.getString(R.string.runtime_off_default) else app.getString(R.string.runtime_off)
             !gatewayEnabled -> app.getString(R.string.runtime_not_running)
-            !access -> requirements.problem!!
+            !callingPermissions -> app.getString(R.string.voice_permissions_required)
             h.shizuku != ShizukuConnector.State.CONNECTED -> app.getString(R.string.runtime_shizuku_not_connected)
+            !access -> requirements.problem!!
             !audio -> app.getString(R.string.runtime_audio_unavailable, h.privilegedDetail)
             !h.loopbackTest && !h.sip.ready -> app.getString(R.string.runtime_sip_unavailable, h.sip.detail)
             else -> app.getString(R.string.runtime_ready)
@@ -437,13 +452,15 @@ class GatewayRuntime private constructor(context: Context) {
             (h.loopbackTest || h.sip.ready)
         _health.update { it.copy(callAccessReady = access, audioReady = audio, cellularReady = ready, readinessDetail = detail) }
         cellular.setReadiness(ready, detail)
-        syncForegroundService()
+        syncForegroundService(retryForeground)
     }
 
-    private fun syncForegroundService() {
+    private fun syncForegroundService(retryForeground: Boolean = false) {
         val h = _health.value
-        if (foregroundRequested == h.needsForegroundService) return
-        if (GatewayService.sync(app, h)) foregroundRequested = h.needsForegroundService
+        val needed = h.needsForegroundService
+        val explicitStart = retryForeground && needed && !foregroundRunning && serviceToken == null
+        if (foregroundRequested == needed && !explicitStart) return
+        if (GatewayService.sync(app, h)) foregroundRequested = needed
     }
 
     private fun hasActiveWork() = cellular.hasCalls || bridge?.session != null || _health.value.session != null
@@ -546,7 +563,12 @@ class GatewayRuntime private constructor(context: Context) {
 
     private fun sipStatus(endpoint: CallEndpoint, status: EndpointStatus) = worker.execute {
         if (sip !== endpoint) return@execute
-        _health.update { it.copy(sip = status) }
+        val ua = endpoint as SipUserAgent
+        val udp = ua.udpPort
+        val tls = ua.tlsPort
+        _health.update { it.copy(sip = status, registeredExtensions = ua.registeredExtensions, sipUdpPort = udp, sipTlsPort = tls) }
+        if (settings.serverMode && tls != null) advertiser.start(tls, udp, pairing.gatewayId)
+        else advertiser.stop()
         updateReadiness()
     }
 
@@ -577,7 +599,7 @@ class GatewayRuntime private constructor(context: Context) {
             return
         }
         try {
-            val ep: CallEndpoint = SipUserAgent(
+            val ep = SipUserAgent(
                 SipConfig(
                     account = SipAccount(
                         server = s.server,
@@ -587,16 +609,18 @@ class GatewayRuntime private constructor(context: Context) {
                         domain = s.domain.ifBlank { s.server },
                         displayName = "gateway",
                     ),
+                    userAgent = "Free SIM PBX",
+                    registrarRealm = "Free SIM PBX",
                     localPort = s.localSipPort,
                     serverMode = s.serverMode,
                     registrarLeaseSec = s.registrarLeaseSec,
                     registrarPassword = s.registrarPassword,
                     useRegistrarAccounts = s.serverMode,
                     registrarAccounts = s.registrarAccounts,
-                    // Device-in-itself: SimBridge phones use pinned TLS + SRTP; plain UDP only if
-                    // the user allows other SIP apps. Nothing is accepted over mobile data.
-                    tls = if (s.serverMode) runCatching { TlsSettings(pairing.serverContext(), pairing.tlsPort) }
-                        .onFailure { AppLog.w("TLS unavailable", it) }.getOrNull() else null,
+                    inboundExtensions = s.inboundExtensions,
+                    tls = if (s.serverMode && s.securePairingEnabled) {
+                        TlsSettings(pairing.serverContext(), s.localTlsPort)
+                    } else null,
                     udpEnabled = !s.serverMode || pairing.legacyUdp,
                     sourceFilter = if (s.serverMode) LanSourceFilter(LanSourceFilter::notMobile) else null,
                     srtp = if (s.serverMode && !pairing.legacyUdp) SrtpMode.REQUIRED else SrtpMode.OPTIONAL,
@@ -605,16 +629,11 @@ class GatewayRuntime private constructor(context: Context) {
                         else listOf(AudioCodec.PCMU, AudioCodec.PCMA),
                 ),
                 sipLog,
-            ).also { ua ->
-                ua.addStatusListener { ep, st -> sipStatus(ep, st) }
-                ua.start()
-            }
-            if (s.serverMode) (ep as SipUserAgent).let { ua ->
-                advertiser.start(ua.tlsPort ?: pairing.tlsPort, ua.udpPort, pairing.gatewayId)
-            }
+            )
+            ep.addStatusListener { ua, status -> sipStatus(ua, status) }
             sip = ep
-            _health.update { it.copy(sip = ep.status) }
-            AppLog.i("SIP stack: built-in${if (s.serverMode) " (server mode)" else ""}")
+            _health.update { it.copy(sip = EndpointStatus(false, "starting SIP")) }
+            ep.start()
         } catch (e: Throwable) {
             AppLog.w("SIP start failed", e)
             _health.update { it.copy(sip = EndpointStatus(false, "start failed: ${e.message}")) }
@@ -626,6 +645,7 @@ class GatewayRuntime private constructor(context: Context) {
         val previous = sip
         sip = null
         (previous as? SipUserAgent)?.stop()
+        _health.update { it.copy(registeredExtensions = emptySet(), sipUdpPort = null, sipTlsPort = null) }
     }
 
     private fun refreshSipRegistration() {
@@ -670,6 +690,7 @@ class GatewayRuntime private constructor(context: Context) {
         stopBridge()
         if (!gatewayEnabled) return
         val s = settings
+        cellular.rejectSecondIncoming = s.busyPolicy == BusyPolicy.REJECT
         if (!s.takeover) {
             bridge = null
             AppLog.i("bridge idle: takeover off")
@@ -726,23 +747,46 @@ class GatewayRuntime private constructor(context: Context) {
 
     // ------------------------------------------------------------ external controls
 
-    fun applySettings(requested: GatewaySettings) = worker.execute {
-        val new = requested.copy(registrarAccounts = settings.registrarAccounts)
+    fun applySettings(requested: GatewaySettings) = worker.execute { applySettingsOnWorker(requested) }
+
+    fun applyRoutes(inboundTarget: String, extensions: Set<String>?, allowedPrefixes: String, busyPolicy: BusyPolicy) =
+        worker.execute {
+            applySettingsOnWorker((pendingSettings ?: settings).copy(
+                inboundTarget = inboundTarget, inboundExtensions = extensions,
+                allowedPrefixes = allowedPrefixes, busyPolicy = busyPolicy,
+            ))
+        }
+
+    private fun applySettingsOnWorker(requested: GatewaySettings) {
+        val current = settings
+        val new = requested.copy(
+            registrarAccounts = current.registrarAccounts,
+            inboundExtensions = requested.inboundExtensions?.intersect(current.registrarAccounts.keys),
+        )
         require(new.audioMethod in 0..2 && new.callAccess in 0..2) { "unknown platform setting" }
         if (hasActiveWork()) {
             pendingSettings = new
             _health.update { it.copy(settingsPending = true) }
             AppLog.i("settings will apply after current calls end")
-            return@execute
+            return
         }
-        val old = settings
+        val old = current
         settingsStore.save(new)
         _settings.value = new
         AppLog.i("settings saved ($new)")
-        val platformOnly = old.copy(audioMethod = new.audioMethod, callAccess = new.callAccess,
+        val withoutSipRestart = old.copy(audioMethod = new.audioMethod, callAccess = new.callAccess,
             muteEarpiece = new.muteEarpiece, sipDebugLog = new.sipDebugLog,
-            keepDefaultDialer = new.keepDefaultDialer) == new
-        if (!platformOnly) { startSip(); rebuildBridge() }
+            keepDefaultDialer = new.keepDefaultDialer, inboundTarget = new.inboundTarget,
+            inboundExtensions = new.inboundExtensions, allowedPrefixes = new.allowedPrefixes,
+            busyPolicy = new.busyPolicy) == new
+        if (!withoutSipRestart) {
+            startSip()
+            rebuildBridge()
+        } else {
+            sipAgent?.setInboundExtensions(new.inboundExtensions)
+            if (old.inboundTarget != new.inboundTarget || old.allowedPrefixes != new.allowedPrefixes ||
+                old.busyPolicy != new.busyPolicy) rebuildBridge()
+        }
         configureCallAccess()
         runSetup()
         updateReadiness()
@@ -764,11 +808,15 @@ class GatewayRuntime private constructor(context: Context) {
         val current = settings
         val accounts = edit(current.registrarAccounts)
         if (accounts == current.registrarAccounts) return@execute
-        val updated = current.copy(registrarAccounts = accounts)
+        val selected = current.inboundExtensions?.intersect(accounts.keys)
+        val updated = current.copy(registrarAccounts = accounts, inboundExtensions = selected)
         settingsStore.save(updated)
         sipAgent?.updateRegistrarAccounts(accounts)
+        sipAgent?.setInboundExtensions(selected)
         _settings.value = updated
-        pendingSettings = pendingSettings?.copy(registrarAccounts = accounts)
+        pendingSettings = pendingSettings?.let {
+            it.copy(registrarAccounts = accounts, inboundExtensions = it.inboundExtensions?.intersect(accounts.keys))
+        }
     }
 
     /** pjsip info-level logging; takes effect immediately, persisted for the next start. */
@@ -800,7 +848,7 @@ class GatewayRuntime private constructor(context: Context) {
         refreshRoleState()
         takeoverControl.request(on)
         attemptDialerChange()
-        updateReadiness()
+        updateReadiness(retryForeground = on)
     }
 
     private fun applyTakeover() {
@@ -824,12 +872,13 @@ class GatewayRuntime private constructor(context: Context) {
     }
 
     /**
-     * Test only (adb): rings every main phone as if [from] called the SIM. Once answered it echoes
-     * the phone's microphone back 0.4 s later, so both audio directions can be checked without
-     * a second SIM. Ends by itself after 60 s.
+     * Rings the registered inbound destinations as if [from] called the SIM. After answer,
+     * echoes the SIP client's microphone with a short delay for up to 60 seconds.
      */
     fun testCall(from: String) = worker.execute {
+        if (hasActiveWork()) return@execute
         val s = sipAgent ?: run { AppLog.w("test call: SIP not running"); return@execute }
+        if (!s.hasInboundDestination()) return@execute
         val leg = s.dial("phone", io.github.sparkcyf.voicesipagent.voice.Party(from, "Free SIM PBX test call"))
         AppLog.i("test call ringing the main phones")
         leg.addListener(object : io.github.sparkcyf.voicesipagent.voice.CallLeg.Listener {
@@ -888,7 +937,7 @@ class GatewayRuntime private constructor(context: Context) {
             appendLine("shizuku=${h.shizuku} (${h.shizukuDetail})")
             appendLine("privileged=${h.privileged} ${h.privilegedDetail}")
             appendLine("sip=${h.sip.detail} ready=${h.sip.ready} stack=builtin " +
-                "tls=${pairing.tlsPort} legacyUdp=${pairing.legacyUdp} srtp=${if (pairing.legacyUdp) "optional" else "required"} " +
+                "tlsPort=${h.sipTlsPort} udpPort=${h.sipUdpPort} registeredExtensions=${h.registeredExtensions.size} " +
                 "hd=${pairing.hdVoice} debugLog=${settings.sipDebugLog}")
             appendLine("cellular=${cellular.status.detail} inCallServiceBound=${CellularEndpoint.isInCallServiceBound} " +
                 "service=${CellularEndpoint.boundServiceDescription ?: "none"}")

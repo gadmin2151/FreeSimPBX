@@ -179,6 +179,40 @@ class CellularOwnershipTest {
         assertTrue(endpoint.hasCalls)
     }
 
+    @Test fun noInboundRouteLeavesCellularCallOnPhone() {
+        endpoint.inboundRouteAvailable = { false }
+        endpoint.onCallAdded(service, call)
+        assertFalse(::leg.isInitialized)
+        verify(call, never()).disconnect()
+    }
+
+    @Test fun rejectsBusyIncomingWithoutEndingTheFirstCall() {
+        endpoint.rejectSecondIncoming = true
+        active(); open()
+        val incoming = makeCall(Call.STATE_RINGING)
+        endpoint.onCallAdded(service, incoming)
+        verify(incoming).reject(false, null)
+        assertEquals(LegState.CONNECTED, leg.state)
+        verify(call, never()).disconnect()
+
+        // A call unexpectedly entering audio after a rejection must stop the modem tap.
+        state(incoming, Call.STATE_ACTIVE)
+        assertEquals(LegState.ENDED, leg.state)
+        verify(call).disconnect()
+    }
+
+    @Test fun leavesWaitingCallToAndroidUntilItEntersAudio() {
+        active(); open()
+        val incoming = makeCall(Call.STATE_RINGING)
+        endpoint.onCallAdded(service, incoming)
+        verify(incoming, never()).reject(false, null)
+        assertFalse(CellularEndpoint.handlesCall(incoming))
+        assertEquals(LegState.CONNECTED, leg.state)
+
+        state(incoming, Call.STATE_ACTIVE)
+        assertEquals(LegState.ENDED, leg.state)
+    }
+
     @Test fun originalUserMuteSurvivesGatewayHangup() {
         originalMute = true
         active(); open()
@@ -256,6 +290,28 @@ class CellularOwnershipTest {
         assertEquals(HangupCause.FORBIDDEN, outgoing.endCause)
         verify(telecom, never()).placeCall(any(Uri::class.java), any(Bundle::class.java))
         assertFalse(endpoint.hasCalls)
+    }
+
+    @Test fun unavailableRequestedSimDoesNotPlaceCallOnTheDefaultSim() {
+        val resolver = mock(CellularEndpoint.SimResolver::class.java)
+        endpoint.simResolver = resolver
+        val number = "5551234567"
+        mockStatic(SystemClock::class.java).use {
+            mockStatic(Uri::class.java).use { uris ->
+                mockConstruction(Bundle::class.java).use {
+                    val uri = mock(Uri::class.java)
+                    uris.`when`<Uri> { Uri.fromParts("tel", number, null) }.thenReturn(uri)
+                    val outgoing = endpoint.dial(number, Party(null, sim = 2))
+                    drainMain()
+
+                    verify(resolver).handleFor(2)
+                    verify(telecom, never()).placeCall(any(Uri::class.java), any(Bundle::class.java))
+                    assertEquals(LegState.ENDED, outgoing.state)
+                    assertEquals(HangupCause.UNAVAILABLE, outgoing.endCause)
+                    assertFalse(endpoint.hasCalls)
+                }
+            }
+        }
     }
 
     @Test fun disconnectingInvalidatesAudioBeforeDisconnected() {

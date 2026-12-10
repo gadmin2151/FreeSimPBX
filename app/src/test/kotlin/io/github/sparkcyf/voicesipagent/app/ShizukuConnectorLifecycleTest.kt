@@ -51,11 +51,45 @@ class ShizukuConnectorLifecycleTest {
         assertEquals(ShizukuConnector.State.STOPPED, f.connector.state)
     }
 
+    @Test fun startingAgainWithNoBinderReportsMissingServerAndWaitsForExplicitPermission() = Fixture().use { f ->
+        f.connector.stop()
+        f.serverUp = false
+        f.connector.start()
+        assertEquals(ShizukuConnector.State.SHIZUKU_NOT_RUNNING, f.connector.state)
+        assertEquals(1, f.connections.size)
+
+        f.serverUp = true
+        f.permission = PackageManager.PERMISSION_DENIED
+        // The user has returned from starting Shizuku before its binder callback arrived.
+        f.connector.refresh()
+        assertEquals(ShizukuConnector.State.PERMISSION_REQUIRED, f.connector.state)
+        assertEquals(0, f.permissionRequests)
+        f.connector.requestPermission()
+        assertEquals(1, f.permissionRequests)
+    }
+
+    @Test fun missingServiceCallbackTimesOutAndCanBeRetried() = Fixture().use { f ->
+        assertEquals(ShizukuConnector.State.BINDING, f.connector.state)
+        f.bindingTimeouts.removeFirst().run()
+        assertEquals(ShizukuConnector.State.ERROR, f.connector.state)
+
+        f.connector.refresh()
+        assertEquals(2, f.connections.size)
+        f.connect(0)
+        assertEquals(ShizukuConnector.State.BINDING, f.connector.state)
+        f.connect(1)
+        f.bindingTimeouts.removeFirst().run()
+        assertEquals(ShizukuConnector.State.CONNECTED, f.connector.state)
+    }
+
     private class Fixture : AutoCloseable {
         private val scopes = mutableListOf<AutoCloseable>()
         private val posted = ArrayDeque<Runnable>()
+        val bindingTimeouts = ArrayDeque<Runnable>()
         val connections = mutableListOf<ServiceConnection>()
         var serverUp = true
+        var permission = PackageManager.PERMISSION_GRANTED
+        var permissionRequests = 0
         lateinit var received: Shizuku.OnBinderReceivedListener
         lateinit var died: Shizuku.OnBinderDeadListener
         val connector: ShizukuConnector
@@ -65,6 +99,8 @@ class ShizukuConnectorLifecycleTest {
             scopes += mockStatic(Looper::class.java)
             scopes += mockConstruction(Handler::class.java) { handler, _ ->
                 doAnswer { posted.addLast(it.getArgument(0)); true }.`when`(handler).post(any(Runnable::class.java))
+                doAnswer { bindingTimeouts.addLast(it.getArgument(0)); true }.`when`(handler)
+                    .postDelayed(any(Runnable::class.java), anyLong())
             }
             // Prevent Shizuku's static Binder instance from calling Android stub methods.
             scopes += mockConstruction(Class.forName("rikka.shizuku.Shizuku\$1"))
@@ -72,10 +108,14 @@ class ShizukuConnectorLifecycleTest {
             scopes += shizuku
             shizuku.`when`<Boolean> { Shizuku.pingBinder() }.thenAnswer { serverUp }
             shizuku.`when`<Int> { Shizuku.getVersion() }.thenReturn(13)
-            shizuku.`when`<Int> { Shizuku.checkSelfPermission() }.thenReturn(PackageManager.PERMISSION_GRANTED)
+            shizuku.`when`<Int> { Shizuku.checkSelfPermission() }.thenAnswer { permission }
             shizuku.`when`<Unit> { Shizuku.addBinderReceivedListenerSticky(any()) }.thenAnswer {
                 received = it.getArgument(0)
-                received.onBinderReceived()
+                if (serverUp) received.onBinderReceived()
+                null
+            }
+            shizuku.`when`<Unit> { Shizuku.requestPermission(anyInt()) }.thenAnswer {
+                permissionRequests++
                 null
             }
             shizuku.`when`<Unit> { Shizuku.addBinderDeadListener(any()) }.thenAnswer {

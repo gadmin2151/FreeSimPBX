@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="route_ring_all">Ring all registered clients</string>
+    <string name="route_ring_selected">Ring selected extensions</string>
+    <string name="route_choose_extensions">Select at least one extension. Create extensions in the Extensions tab.</string>
+    <string name="route_inbound_fallback">If no destination is registered, the incoming call stays on the Android phone.</string>
+    <string name="route_invalid_prefix">Use digits, * or #, with an optional leading +. Separate prefixes with commas.</string>
+    <string name="extension_registered">Registered</string>
+    <string name="extension_offline">Not registered</string>
+    <string name="extension_test_call">Test the incoming SIP route</string>
+</resources>

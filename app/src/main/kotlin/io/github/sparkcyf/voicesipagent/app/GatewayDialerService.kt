@@ -4,34 +4,52 @@ import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
+import android.app.role.RoleManager
 import android.content.Intent
 import android.telecom.Call
+import android.telecom.VideoProfile
+import io.github.sparkcyf.voicesipagent.telephony.CellularEndpoint
 import io.github.sparkcyf.voicesipagent.telephony.GatewayInCallService
 import io.github.sparkcyf.voicesipagent.telephony.telecomState
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+
+internal enum class LocalCallState { Ringing, Connecting, Active, Held, Ending }
+internal enum class LocalCallAction { Answer, Reject, End }
+internal data class LocalDialerCall(val id: Long, val state: LocalCallState)
 
 /** The role-qualified UI service shares call ownership with companion mode. */
 class GatewayDialerService : GatewayInCallService() {
     override val isDialerService = true
-    private val callbacks = mutableMapOf<Call, Call.Callback>()
+    private data class TrackedCall(val id: Long, val callback: Call.Callback)
+    private val tracked = linkedMapOf<Call, TrackedCall>()
+
+    override fun onCreate() {
+        super.onCreate()
+        activeService = this
+        publishLocalCalls()
+    }
 
     override fun onCallAdded(call: Call) {
         super.onCallAdded(call)
         val callback = object : Call.Callback() {
             override fun onStateChanged(call: Call, state: Int) = updateNotification()
+            override fun onDetailsChanged(call: Call, details: Call.Details) = publishLocalCalls()
         }
-        callbacks[call] = callback
+        tracked[call] = TrackedCall(nextCallId++, callback)
         call.registerCallback(callback)
         updateNotification()
     }
 
     override fun onCallRemoved(call: Call) {
-        callbacks.remove(call)?.let(call::unregisterCallback)
+        tracked.remove(call)?.callback?.let(call::unregisterCallback)
         super.onCallRemoved(call)
         updateNotification()
     }
 
     override fun onBringToForeground(showDialpad: Boolean) {
-        if (runCatching { GatewayRuntime.get(this).health.value.sip.ready }.getOrDefault(false)) return
+        val live = calls.filter { it.telecomState != Call.STATE_DISCONNECTED }
+        if (live.isNotEmpty() && live.all { CellularEndpoint.handlesCall(it) }) return
         runCatching {
             startActivity(Intent(this, GatewayDialerActivity::class.java)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP))
@@ -39,13 +57,13 @@ class GatewayDialerService : GatewayInCallService() {
     }
 
     private fun updateNotification() {
+        publishLocalCalls()
         val nm = getSystemService(NotificationManager::class.java)
         val live = calls.filter { it.telecomState != Call.STATE_DISCONNECTED }
         if (live.isEmpty()) { nm.cancel(ID); return }
-        val incoming = live.any { it.telecomState == Call.STATE_RINGING }
-        // While the main phone is connected this phone is a pocket relay: no full-screen call UI, no
-        // heads-up, so its screen stays dark. Without it, it behaves like a normal phone.
-        val bridged = runCatching { GatewayRuntime.get(this).health.value.sip.ready }.getOrDefault(false)
+        val local = live.filterNot { CellularEndpoint.handlesCall(it) }
+        val bridged = local.isEmpty()
+        val incoming = (if (bridged) live else local).any { it.telecomState == Call.STATE_RINGING }
         val channel = if (bridged) QUIET_CHANNEL else CHANNEL
         if (bridged) nm.createNotificationChannel(NotificationChannel(QUIET_CHANNEL, getString(R.string.notification_relay_calls),
             NotificationManager.IMPORTANCE_MIN).apply { setSound(null, null); enableVibration(false); setShowBadge(false) })
@@ -70,13 +88,70 @@ class GatewayDialerService : GatewayInCallService() {
     }
 
     override fun onDestroy() {
-        callbacks.forEach { (call, callback) -> call.unregisterCallback(callback) }
-        callbacks.clear()
+        if (activeService === this) {
+            activeService = null
+            shownCalls.value = emptyList()
+        }
+        tracked.forEach { (call, entry) -> call.unregisterCallback(entry.callback) }
+        tracked.clear()
         getSystemService(NotificationManager::class.java).cancel(ID)
         super.onDestroy()
     }
 
+    private fun holdsDialerRole() =
+        runCatching { getSystemService(RoleManager::class.java).isRoleHeld(RoleManager.ROLE_DIALER) }.getOrDefault(false)
+
+    private fun localState(call: Call): LocalCallState? {
+        val details = call.details
+        if (details.hasProperty(Call.Details.PROPERTY_SELF_MANAGED) ||
+            details.hasProperty(Call.Details.PROPERTY_IS_EXTERNAL_CALL) ||
+            !CellularEndpoint.canControlLocally(this, call)) return null
+        return when (call.telecomState) {
+            Call.STATE_RINGING -> LocalCallState.Ringing
+            Call.STATE_DIALING, Call.STATE_CONNECTING, Call.STATE_SELECT_PHONE_ACCOUNT -> LocalCallState.Connecting
+            Call.STATE_ACTIVE -> LocalCallState.Active
+            Call.STATE_HOLDING -> LocalCallState.Held
+            Call.STATE_DISCONNECTING -> LocalCallState.Ending
+            else -> null
+        }
+    }
+
+    private fun publishLocalCalls() {
+        if (activeService !== this) return
+        shownCalls.value = if (holdsDialerRole()) {
+            tracked.mapNotNull { (call, entry) -> localState(call)?.let { LocalDialerCall(entry.id, it) } }
+                .sortedBy { it.state != LocalCallState.Ringing }
+        } else emptyList()
+    }
+
+    private fun controlLocalCall(id: Long, action: LocalCallAction) {
+        val call = tracked.entries.firstOrNull { it.value.id == id }?.key
+        // Call callbacks and UI actions run on the main thread. Resolve the original Call, then
+        // check its current state, ownership and the Android role before handing anything to Telecom.
+        if (call != null && holdsDialerRole() && call in calls) {
+            val state = localState(call)
+            runCatching {
+                when (action) {
+                    LocalCallAction.Answer -> if (state == LocalCallState.Ringing) call.answer(VideoProfile.STATE_AUDIO_ONLY)
+                    LocalCallAction.Reject -> if (state == LocalCallState.Ringing) call.reject(false, null)
+                    LocalCallAction.End -> if (state == LocalCallState.Active || state == LocalCallState.Held ||
+                        state == LocalCallState.Connecting) call.disconnect()
+                }
+                Unit
+            }.onFailure { AppLog.w("Local call action failed: ${it.javaClass.simpleName}") }
+        }
+        publishLocalCalls()
+    }
+
     companion object {
+        private var activeService: GatewayDialerService? = null
+        private var nextCallId = 1L
+        private val shownCalls = MutableStateFlow<List<LocalDialerCall>>(emptyList())
+        internal val localCalls = shownCalls.asStateFlow()
+
+        internal fun refreshLocalCalls() { activeService?.publishLocalCalls() }
+        internal fun actOnLocalCall(id: Long, action: LocalCallAction) { activeService?.controlLocalCall(id, action) }
+
         private const val CHANNEL = "cellular_calls"
         private const val QUIET_CHANNEL = "relayed_calls"
         private const val ID = 2

@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="route_ring_all">呼叫所有已注册客户端</string>
+    <string name="route_ring_selected">呼叫选定的分机</string>
+    <string name="route_choose_extensions">请至少选择一个分机。可在分机选项卡中添加分机。</string>
+    <string name="route_inbound_fallback">如果没有目标注册，来电将留在 Android 手机的拨号应用中。</string>
+    <string name="route_invalid_prefix">请使用数字、* 或 #，开头可加 +。多个前缀用逗号分隔。</string>
+    <string name="extension_registered">已注册</string>
+    <string name="extension_offline">未注册</string>
+    <string name="extension_test_call">测试 SIP 来电路由</string>
+</resources>

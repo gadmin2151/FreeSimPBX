@@ -33,6 +33,38 @@ class ManagedRegistrarTest {
     }
 
     @Test
+    fun selectedRingGroupDoesNotSendCallsToOtherRegisteredExtensions() = withRegistrar(accounts) { registrar, port ->
+        val a = client(port, operatorA, passwordA)
+        val b = client(port, operatorB, passwordB)
+        val arrivalsA = AtomicInteger()
+        val legB = AtomicReference<CallLeg>()
+        a.setIncomingCallHandler { arrivalsA.incrementAndGet(); it.ring() }
+        b.setIncomingCallHandler { legB.set(it); it.ring() }
+        try {
+            a.start()
+            b.start()
+            await("both extensions register") { registrar.registeredExtensions == setOf(operatorA, operatorB) }
+            registrar.setInboundExtensions(setOf(operatorB))
+            assertTrue(registrar.hasInboundDestination())
+            val outbound = registrar.dial("support", Party("+15550101"))
+            await("selected extension rings") { legB.get() != null }
+            legB.get().answer()
+            await("selected extension answers") { outbound.state == LegState.CONNECTED }
+            assertEquals(0, arrivalsA.get())
+            outbound.hangup()
+            await("selected call ends") { outbound.state == LegState.ENDED }
+
+            registrar.setInboundExtensions(emptySet())
+            assertTrue(!registrar.hasInboundDestination())
+            assertEquals(HangupCause.UNAVAILABLE, registrar.dial("support", Party(null)).endCause)
+            assertEquals(setOf(operatorA, operatorB), registrar.registeredExtensions)
+        } finally {
+            a.stop(500)
+            b.stop(500)
+        }
+    }
+
+    @Test
     fun twoAccountsAtOneIpRingAndUnregisterIndependently() = withRegistrar(accounts) { registrar, port ->
         val a = client(port, operatorA, passwordA)
         val b = client(port, operatorB, passwordB)

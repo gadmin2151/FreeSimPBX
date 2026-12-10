@@ -23,7 +23,7 @@ class GatewayAdvertiser(context: Context) {
         current = sig
         val info = NsdServiceInfo().apply {
             // No device model or name: only a random id, so the network learns nothing about the phone.
-            serviceName = "SimBridge-${id.take(6)}"
+            serviceName = "Free-SIM-PBX-${id.take(6)}"
             serviceType = SERVICE_TYPE
             setPort(tlsPort)
             setAttribute("v", "2")

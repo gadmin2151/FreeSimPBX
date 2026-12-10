@@ -94,6 +94,15 @@ class ShizukuConnector(context: Context, private val userServiceTag: String = "v
         Shizuku.addBinderDeadListener(binderDead)
         Shizuku.addRequestPermissionResultListener(permissionResult)
         Shizuku.addBinderReceivedListenerSticky(binderReceived)
+        // A sticky registration emits nothing until the server has a binder. Refresh the
+        // initial state explicitly, including when restarting a previously stopped helper.
+        onBinder()
+    }
+
+    /** An explicit setup retry after the user returns from Shizuku. Never requests permission. */
+    @Synchronized
+    fun refresh() {
+        if (state == State.SHIZUKU_NOT_RUNNING || state == State.ERROR) onBinder()
     }
 
     /** Removes this app's listeners and helper; the shared Shizuku server is left running. */
@@ -106,17 +115,8 @@ class ShizukuConnector(context: Context, private val userServiceTag: String = "v
         Shizuku.removeBinderDeadListener(binderDead)
         Shizuku.removeRequestPermissionResultListener(permissionResult)
         runCatching { service?.closeCallAudio() }.onFailure { log("shizuku: audio cleanup failed: ${it.message}") }
-        val bound = connection
-        connection = null
-        if (bound != null) {
-            // Clear the client connection synchronously before killing the helper. Otherwise a
-            // rapid restart can reuse the old connection while its death callback is still queued.
-            runCatching { Shizuku.unbindUserService(args, bound, false) }
-                .onFailure { log("shizuku: connection removal failed: ${it.message}") }
-            runCatching { Shizuku.unbindUserService(args, bound, true) }
-                .onFailure { log("shizuku: helper removal failed: ${it.message}") }
-        }
-        set(State.STOPPED, null, "takeover off")
+        clearClientConnection(removeHelper = true)
+        set(State.STOPPED, null, "helper stopped")
     }
 
     fun addListener(l: Listener) {
@@ -157,13 +157,38 @@ class ShizukuConnector(context: Context, private val userServiceTag: String = "v
     private fun bind() {
         if (!started || state == State.BINDING) return
         if (state == State.CONNECTED && service?.asBinder()?.pingBinder() == true) return
+        val epoch = ++generation
+        clearClientConnection()
         set(State.BINDING, null, "binding UserService")
         try {
-            val bound = connection(++generation)
+            val bound = connection(epoch)
             connection = bound
             Shizuku.bindUserService(args, bound)
+            main.postDelayed({
+                synchronized(this) {
+                    if (started && generation == epoch && state == State.BINDING) {
+                        generation++
+                        clearClientConnection(removeHelper = true)
+                        set(State.ERROR, null, "UserService did not connect")
+                    }
+                }
+            }, BIND_TIMEOUT_MS)
         } catch (e: RuntimeException) {
+            generation++
+            clearClientConnection(removeHelper = true)
             set(State.ERROR, null, "bindUserService failed: ${e.message}")
+        }
+    }
+
+    private fun clearClientConnection(removeHelper: Boolean = false) {
+        val bound = connection ?: return
+        connection = null
+        // A rapid restart must never reuse a client whose helper death callback is queued.
+        runCatching { Shizuku.unbindUserService(args, bound, false) }
+            .onFailure { log("shizuku: connection removal failed: ${it.message}") }
+        if (removeHelper) {
+            runCatching { Shizuku.unbindUserService(args, bound, true) }
+                .onFailure { log("shizuku: helper removal failed: ${it.message}") }
         }
     }
 
@@ -177,5 +202,6 @@ class ShizukuConnector(context: Context, private val userServiceTag: String = "v
 
     companion object {
         private const val PERMISSION_REQUEST = 4101
+        private const val BIND_TIMEOUT_MS = 10_000L
     }
 }

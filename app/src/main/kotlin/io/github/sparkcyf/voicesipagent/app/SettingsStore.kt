@@ -37,14 +37,18 @@ data class GatewaySettings(
     val password: String = "",
     val domain: String = "",
     val localSipPort: Int = 5062,
+    val localTlsPort: Int = Pairing.DEFAULT_TLS_PORT,
+    val securePairingEnabled: Boolean = true,
     /** Server mode: lease (seconds) granted to the softphone; longer survives background Doze. */
     val registrarLeaseSec: Int = 600,
-    /** TLS pairing secret for SimBridge companion devices. */
+    /** Secret for the encrypted phone link. */
     val registrarPassword: String = "",
     /** Independent credentials for ordinary SIP clients. */
     val registrarAccounts: Map<String, String> = emptyMap(),
-    /** SIP extension / DID that receives cellular inbound calls; blank = the SIP username (trunk DID). */
+    /** External PBX destination. Blank uses the SIP username. */
     val inboundTarget: String = "",
+    /** Local incoming ring group. Null rings every registered client. */
+    val inboundExtensions: Set<String>? = null,
     /** Comma-separated; empty = any number may be dialed out. */
     val allowedPrefixes: String = "",
     val busyPolicy: BusyPolicy = BusyPolicy.REJECT,
@@ -88,6 +92,7 @@ private fun systemDefaultUiLang(): String =
 /** SharedPreferences, with the SIP password sealed by an Android Keystore AES-GCM key. */
 class SettingsStore(context: Context) {
     private val prefs = context.getSharedPreferences("gateway", Context.MODE_PRIVATE)
+    private val oldPairingPrefs = context.getSharedPreferences("pairing", Context.MODE_PRIVATE)
 
     fun load(): GatewaySettings = GatewaySettings(
         takeover = prefs.getBoolean("takeover", false),
@@ -102,10 +107,13 @@ class SettingsStore(context: Context) {
         password = prefs.getString("password_sealed", null)?.let(::unseal).orEmpty(),
         domain = prefs.getString("domain", "")!!,
         localSipPort = prefs.getInt("local_sip_port", 5062),
+        localTlsPort = prefs.getInt("local_tls_port", oldPairingPrefs.getInt("tls_port", Pairing.DEFAULT_TLS_PORT)),
+        securePairingEnabled = prefs.getBoolean("secure_pairing_enabled", true),
         registrarLeaseSec = prefs.getInt("registrar_lease_sec", 600).takeIf { it in 30..86400 } ?: 600,
         registrarPassword = prefs.getString("registrar_password_sealed", null)?.let(::unseal).orEmpty(),
         registrarAccounts = loadRegistrarAccounts(),
         inboundTarget = prefs.getString("inbound_target", "")!!,
+        inboundExtensions = prefs.getStringSet("inbound_extensions", null)?.toSet(),
         allowedPrefixes = prefs.getString("allowed_prefixes", "")!!,
         busyPolicy = runCatching { BusyPolicy.valueOf(prefs.getString("busy_policy", "REJECT")!!) }.getOrDefault(BusyPolicy.REJECT),
         audioMethod = prefs.getInt("audio_method", AudioMethod.AUTO).takeIf { it in 0..2 } ?: AudioMethod.AUTO,
@@ -131,10 +139,13 @@ class SettingsStore(context: Context) {
             .putString("password_sealed", seal(s.password))
             .putString("domain", s.domain.trim())
             .putInt("local_sip_port", s.localSipPort)
+            .putInt("local_tls_port", s.localTlsPort)
+            .putBoolean("secure_pairing_enabled", s.securePairingEnabled)
             .putInt("registrar_lease_sec", s.registrarLeaseSec)
             .putString("registrar_password_sealed", seal(s.registrarPassword))
             .putString(REGISTRAR_ACCOUNTS_KEY, seal(JSONObject(s.registrarAccounts).toString()))
             .putString("inbound_target", s.inboundTarget.trim())
+            .putStringSet("inbound_extensions", s.inboundExtensions)
             .putString("allowed_prefixes", s.allowedPrefixes.trim())
             .putString("busy_policy", s.busyPolicy.name)
             .putInt("audio_method", s.audioMethod)

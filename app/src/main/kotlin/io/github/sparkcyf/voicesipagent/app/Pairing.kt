@@ -37,10 +37,6 @@ class Pairing(private val context: Context) {
     val gatewayId: String
         get() = prefs.getString("id", null) ?: newId().also { prefs.edit().putString("id", it).apply() }
 
-    var tlsPort: Int
-        get() = prefs.getInt("tls_port", DEFAULT_TLS_PORT)
-        set(v) = prefs.edit().putInt("tls_port", v).apply()
-
     /** Also accept unencrypted SIP/UDP from other SIP apps (baresip etc.). Off by default. */
     var legacyUdp: Boolean
         get() = prefs.getBoolean("legacy_udp", false)
@@ -86,7 +82,7 @@ class Pairing(private val context: Context) {
     }
 
     /** The link the QR code carries. Contains the password: show it only on request. */
-    fun pairingUri(password: String): String = Uri.Builder().scheme("simbridge").authority("pair")
+    fun pairingUri(password: String, tlsPort: Int): String = Uri.Builder().scheme("simbridge").authority("pair")
         .appendQueryParameter("v", "2")
         .appendQueryParameter("id", gatewayId)
         .appendQueryParameter("fp", fingerprint())
