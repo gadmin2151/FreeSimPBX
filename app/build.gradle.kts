@@ -15,8 +15,8 @@ android {
         applicationId = "md.idomus.sipsimgateway"
         minSdk = 33
         targetSdk = 36
-        versionCode = 6
-        versionName = "0.3.2"
+        versionCode = 7
+        versionName = "0.4.0"
         // Filter all transitive JNI libraries as well as PJSIP's own module outputs.
         ndk {
             //abiFilters += listOf("arm64-v8a", "x86_64")
@@ -71,9 +71,6 @@ dependencies {
     implementation(project(":gateway"))
     implementation(project(":telephony"))
     implementation(project(":privileged"))
-    // Declared by this module's manifest; keep it on the app compile classpath for lint.
-    implementation(libs.shizuku.provider)
-
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.activity.compose)
     implementation(platform(libs.androidx.compose.bom))
@@ -83,6 +80,7 @@ dependencies {
     // QR code for pairing (Apache-2.0)
     implementation("com.google.zxing:core:3.5.3")
     implementation(libs.kotlinx.coroutines.android)
+    implementation("com.github.MuntashirAkon:libadb-android:3.1.1")
     testImplementation(libs.junit)
     testImplementation(libs.mockito.core)
 }

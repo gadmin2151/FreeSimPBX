@@ -12,7 +12,6 @@ import android.os.ParcelFileDescriptor
 import android.os.PowerManager
 import android.system.Os
 import android.system.OsConstants
-import io.github.sparkcyf.voicesipagent.privileged.ShizukuConnector
 import io.github.sparkcyf.voicesipagent.privileged.IPrivilegedService
 import java.io.DataInputStream
 import java.io.DataOutputStream
@@ -25,7 +24,6 @@ class DirectPcmService : Service() {
     @Volatile private var client: LocalSocket? = null
     @Volatile private var tap: ParcelFileDescriptor? = null
     private var worker: Thread? = null
-    private lateinit var connector: ShizukuConnector
     private var wakeLock: PowerManager.WakeLock? = null
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -39,8 +37,6 @@ class DirectPcmService : Service() {
         wakeLock = getSystemService(PowerManager::class.java)
             .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "voicesipagent:direct-pcm")
             .apply { acquire(190_000L) }
-        connector = ShizukuConnector(this, "direct-pcm") { AppLog.i("direct PCM Shizuku: $it") }
-        connector.start()
         worker = Thread({ serve() }, "direct-pcm-server").apply { start() }
         // Bound idle listening and a stuck client even when the host disappears.
         android.os.Handler(mainLooper).postDelayed({ stopSelf() }, 180_000L)
@@ -55,9 +51,7 @@ class DirectPcmService : Service() {
             check(!runtime.settings.takeover && !runtime.health.value.loopbackTest) {
                 "Disable takeover and loopback before direct-start"
             }
-            val until = android.os.SystemClock.elapsedRealtime() + 8000
-            while (connector.service == null && !stopping.get() && android.os.SystemClock.elapsedRealtime() < until) Thread.sleep(50)
-            val connected = connector.service ?: error("Shizuku is not connected")
+            val connected = LocalVoiceServiceRegistry.service.value ?: error("Call access service is not connected")
             service = connected
             server = LocalServerSocket("$packageName.pcm")
             if (stopping.get()) return
@@ -130,7 +124,6 @@ class DirectPcmService : Service() {
         stopping.set(true)
         releaseSockets()
         worker?.join(2000)
-        if (::connector.isInitialized) connector.stop()
         wakeLock?.let { if (it.isHeld) it.release() }
         stopForeground(STOP_FOREGROUND_REMOVE)
         super.onDestroy()

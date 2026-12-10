@@ -38,6 +38,10 @@ jobs:
           if grep -E 'android\.permission\.(READ_SMS|RECEIVE_SMS|SEND_SMS|RECEIVE_MMS|RECEIVE_WAP_PUSH|BIND_NOTIFICATION_LISTENER_SERVICE|BIND_ACCESSIBILITY_SERVICE|READ_CONTACTS|READ_PHONE_NUMBERS|ACCESS_FINE_LOCATION|ACCESS_COARSE_LOCATION|ACCESS_BACKGROUND_LOCATION|PACKAGE_USAGE_STATS)' <<< "$manifest"; then
             exit 1
           fi
+          if grep -E 'rikka\.shizuku\.ShizukuProvider|moe\.shizuku\.(privileged\.api|manager\.permission\.)' <<< "$manifest"; then
+            exit 1
+          fi
+          grep -F 'io.github.sparkcyf.voicesipagent.app.LocalVoiceServiceProvider' <<< "$manifest"
       - uses: actions/upload-artifact@v4
         with:
           name: free-sim-pbx-debug

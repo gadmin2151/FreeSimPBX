@@ -1,5 +1,23 @@
 # Third-party notices
 
+## Free SIM PBX local authorization
+
+The single-APK gateway uses the Android system's Wireless debugging authorization to start its own
+voice helper on the same device. The published Free SIM PBX source includes the gateway, the local
+authorization adapter, and the voice helper. The combined build with SPAKE2 is distributed under
+the GPL version 3 option of Free SIM PBX's GPL-2.0-or-later license and the applicable third-party terms.
+
+| Component | Version | License | Corresponding source |
+|---|---|---|---|
+| LibADB Android | 3.1.1 | Apache-2.0 or GPL-3.0-or-later | [libadb-android 3.1.1](https://github.com/MuntashirAkon/libadb-android/tree/3.1.1) |
+| SPAKE2 Android | 2.2.1 | LGPL-3.0 | [spake2-java 2.2.1](https://github.com/MuntashirAkon/spake2-java/tree/2.2.1) |
+| Bouncy Castle provider | 1.81 | [Bouncy Castle license](https://www.bouncycastle.org/licence.html) | [Bouncy Castle r1rv81](https://github.com/bcgit/bc-java/tree/r1rv81) |
+
+The Gradle project can be rebuilt from source and signed with a local key. To relink against a
+modified SPAKE2, build its Android library from the corresponding source and substitute that AAR
+for the published SPAKE2 dependency in the build before signing. License texts are also included
+in the APK under `assets/third-party-licenses/`.
+
 ## SimBridge
 
 SimBridge is a fork of **Voice SIP Agent** ([sparkcyf/android-voice-sip-agent](https://github.com/sparkcyf/android-voice-sip-agent))

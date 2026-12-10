@@ -3,6 +3,7 @@ package io.github.sparkcyf.voicesipagent.sip
 import org.junit.Assert.*
 import org.junit.Test
 import java.net.DatagramSocket
+import java.net.InetSocketAddress
 import java.net.ServerSocket
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -33,7 +34,10 @@ class SipShutdownTest {
             assertNull(ua.tlsPort)
             assertEquals("stopped", ua.status.detail)
             DatagramSocket(udpPort).use { udp ->
-                ServerSocket(tlsPort).use { tls ->
+                ServerSocket().use { tls ->
+                    // Use the same TIME_WAIT policy as the gateway's TLS listener.
+                    tls.reuseAddress = true
+                    tls.bind(InetSocketAddress(tlsPort))
                     assertEquals(udpPort, udp.localPort)
                     assertEquals(tlsPort, tls.localPort)
                 }

@@ -10,13 +10,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 
 class MainActivity : DialerRoleActivity() {
-    private var serviceInstalled by mutableStateOf(false)
-
-    override fun onResume() {
-        super.onResume()
-        serviceInstalled = isAccessServiceInstalled(this)
-    }
-
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val runtime = GatewayRuntime.get(this)
@@ -28,7 +21,6 @@ class MainActivity : DialerRoleActivity() {
                 var tab by rememberSaveable { mutableStateOf(PbxTab.Overview) }
                 var setupOrigin by rememberSaveable { mutableStateOf(GatewayPage.Console) }
                 val openSetup = {
-                    serviceInstalled = isAccessServiceInstalled(this)
                     setupOrigin = page
                     page = GatewayPage.Setup
                 }
@@ -52,7 +44,7 @@ class MainActivity : DialerRoleActivity() {
                         openSetup = openSetup,
                     )
                     GatewayPage.Setup -> GatewaySetupScreen(
-                        runtime, serviceInstalled, back, ::requestPhoneAccess, { setTakeoverFromUi(true) }, ::requestDialer,
+                        runtime, back, ::requestPhoneAccess, { setTakeoverFromUi(true) }, ::requestDialer,
                         openSettings = { page = GatewayPage.Settings },
                         openExtensions = { tab = PbxTab.Extensions; page = GatewayPage.Console },
                     )

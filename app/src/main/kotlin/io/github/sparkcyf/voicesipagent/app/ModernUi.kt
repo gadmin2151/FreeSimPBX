@@ -316,7 +316,8 @@ private fun HeroCard(h: HealthState, settings: GatewaySettings, setTakeover: (Bo
         !settings.takeover -> stringResource(R.string.calls_stay)
         missingPhoneAccess -> stringResource(R.string.gateway_phone_permission_hint)
         ready -> stringResource(R.string.pbx_bridge_ready_detail)
-        h.shizuku != ShizukuConnector.State.CONNECTED -> stringResource(shizukuHint(h.shizuku))
+        h.shizuku == ShizukuConnector.State.BINDING -> stringResource(R.string.gateway_shizuku_binding_hint)
+        h.shizuku != ShizukuConnector.State.CONNECTED -> stringResource(R.string.gateway_setup_embedded_hint)
         h.loopbackTest && h.audioReady && h.callAccessReady -> stringResource(R.string.gateway_echo_detail)
         !h.callAccessReady || !h.audioReady -> stringResource(R.string.gateway_check_settings)
         !h.sip.ready && settings.serverMode && sipStatus(h, settings) == R.string.gateway_wait_client ->

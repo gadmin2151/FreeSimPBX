@@ -218,7 +218,7 @@ class GatewayRuntimeLifecycleTest {
     private class Fixture(enabled: Boolean = false, var holder: String? = "phone", rejectLaunch: Boolean = false) : AutoCloseable {
         private val scopes = mutableListOf<AutoCloseable>()
         private val workerScopes = mutableListOf<AutoCloseable>()
-        lateinit var connector: ShizukuConnector
+        lateinit var connector: LocalVoiceConnector
             private set
         lateinit var endpoints: MockedConstruction<SipUserAgent>
             private set
@@ -226,7 +226,7 @@ class GatewayRuntimeLifecycleTest {
             private set
         lateinit var callsChanged: (CallSnapshot) -> Unit
             private set
-        private var listener: ShizukuConnector.Listener? = null
+        private var listener: ((ShizukuConnector.State, IPrivilegedService?) -> Unit)? = null
         private var helperState = ShizukuConnector.State.STOPPED
         val context = mock(Context::class.java)
         val network = mock(ConnectivityManager::class.java)
@@ -270,13 +270,13 @@ class GatewayRuntimeLifecycleTest {
             scopes += mockConstruction(CellularEndpoint::class.java) { endpoint, _ ->
                 doAnswer { callsChanged = it.getArgument(0); null }.`when`(endpoint).onCallsChanged = any()
             }
-            scopes += mockConstruction(ShizukuConnector::class.java) { mock, _ ->
+            scopes += mockConstruction(LocalVoiceConnector::class.java) { mock, _ ->
                 connector = mock
                 `when`(mock.state).thenAnswer { helperState }
                 `when`(mock.service).thenAnswer { if (helperState == ShizukuConnector.State.CONNECTED) helper else null }
                 `when`(mock.detail).thenReturn("")
                 doAnswer { listener = it.getArgument(0); null }.`when`(mock).addListener(
-                    any(ShizukuConnector.Listener::class.java) ?: ShizukuConnector.Listener { _, _ -> })
+                    any<(ShizukuConnector.State, IPrivilegedService?) -> Unit>() ?: { _, _ -> })
                 doAnswer { transition(ShizukuConnector.State.BINDING); null }.`when`(mock).start()
                 doAnswer { transition(ShizukuConnector.State.STOPPED); null }.`when`(mock).stop()
             }
@@ -313,7 +313,7 @@ class GatewayRuntimeLifecycleTest {
         }
         private fun transition(state: ShizukuConnector.State) {
             helperState = state
-            listener?.onChanged(state, connector.service)
+            listener?.invoke(state, connector.service)
         }
         fun promote() {
             runtime.onServiceCreated(serviceToken)

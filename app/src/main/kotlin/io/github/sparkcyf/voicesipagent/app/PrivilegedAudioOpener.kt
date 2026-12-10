@@ -3,14 +3,13 @@ package io.github.sparkcyf.voicesipagent.app
 import android.os.ParcelFileDescriptor
 import io.github.sparkcyf.voicesipagent.privileged.AudioMethod
 import io.github.sparkcyf.voicesipagent.privileged.PcmSocketPort
-import io.github.sparkcyf.voicesipagent.privileged.ShizukuConnector
 import io.github.sparkcyf.voicesipagent.telephony.CallAudioHandle
 import io.github.sparkcyf.voicesipagent.telephony.CallAudioOpener
 import io.github.sparkcyf.voicesipagent.voice.PcmFormat
 
-/** Glue: the telephony layer's audio source, backed by the Shizuku shell service. */
-class PrivilegedAudioOpener(
-    private val shizuku: ShizukuConnector,
+/** The telephony layer's audio source, backed by the authorized call access process. */
+internal class PrivilegedAudioOpener(
+    private val shizuku: LocalVoiceConnector,
     private val method: () -> Int,
     private val muteEarpiece: () -> Boolean,
     private val format: () -> PcmFormat,

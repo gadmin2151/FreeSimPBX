@@ -103,7 +103,7 @@ data class HealthState(
 
 /**
  * Owns every long-lived component and wires them together:
- * Shizuku -> privileged setup -> cellular endpoint readiness; settings -> SIP UA; both -> CallBridge.
+ * The built-in call access service supplies cellular readiness. Settings drive SIP and the call bridge.
  * The bridge's B side is the SIP UA normally, or [EchoEndpoint] in loopback-test mode.
  * Switching takeover off withdraws companion access and SIP, then restores the previous dialer
  * unless the user chose to retain the role. Role-qualified recovery components stay enabled.
@@ -144,7 +144,7 @@ class GatewayRuntime private constructor(context: Context) {
     private val _dialerMessage = MutableStateFlow("")
     val dialerMessage: StateFlow<String> = _dialerMessage
 
-    val shizuku = ShizukuConnector(app) { AppLog.i(it) }
+    internal val shizuku = LocalVoiceConnector { AppLog.i(it) }
     // Cellular audio opens at the rate the phone link negotiated: 16 kHz for HD voice (L16), else 8 kHz.
     private fun audioFormat() = when {
         _health.value.loopbackTest -> PcmFormat.WIDEBAND
@@ -184,7 +184,7 @@ class GatewayRuntime private constructor(context: Context) {
     @Volatile private var networkCallback: ConnectivityManager.NetworkCallback? = null
     private val dialerHandoffStore = DialerHandoffStore(app)
     private val dialerHandoff = DialerHandoff(app.packageName, dialerHandoffStore, object : DialerHandoff.Backend {
-        private fun service() = shizuku.service ?: error("Shizuku not connected. Use system dialer selection.")
+        private fun service() = shizuku.service ?: error("Call access service not connected. Use system dialer selection.")
         override fun state() = DialerRoleResult.fromBundle(service().dialerState()).let {
             it.state ?: error(it.message.ifEmpty { "Could not read the default dialer." })
         }
@@ -310,7 +310,7 @@ class GatewayRuntime private constructor(context: Context) {
                 .onFailure { AppLog.w("companion cleanup failed", it) }
         }
         if (pendingDialerChange == null) runCatching { shizuku.stop() }
-            .onFailure { AppLog.w("Shizuku cleanup failed", it) }
+            .onFailure { AppLog.w("Call access service cleanup failed", it) }
         _health.update { it.copy(privileged = null, sip = EndpointStatus(false,
             if (it.takeover) "gateway stopped" else "takeover off")) }
     }
@@ -320,7 +320,7 @@ class GatewayRuntime private constructor(context: Context) {
         worker.allowCoreThreadTimeOut(false)
         shizuku.start()
         watchNetwork()
-        // Telecom or Shizuku restarts can disrupt call access. Recheck health and repair companion
+        // Telecom or helper restarts can disrupt call access. Recheck health and repair companion
         // setup while idle if access is unavailable; a missing override alone does not trigger setup.
         healthCheck = worker.scheduleWithFixedDelay(::periodicCheck, 60, 60, TimeUnit.SECONDS)
     }

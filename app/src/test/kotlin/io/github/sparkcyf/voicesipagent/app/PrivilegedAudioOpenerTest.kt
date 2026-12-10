@@ -5,7 +5,6 @@ import android.util.Log
 import io.github.sparkcyf.voicesipagent.privileged.AudioMethod
 import io.github.sparkcyf.voicesipagent.privileged.IPrivilegedService
 import io.github.sparkcyf.voicesipagent.privileged.PcmSocketPort
-import io.github.sparkcyf.voicesipagent.privileged.ShizukuConnector
 import io.github.sparkcyf.voicesipagent.voice.PcmFormat
 import org.junit.After
 import org.junit.Assert.*
@@ -15,7 +14,7 @@ import org.mockito.MockedStatic
 import org.mockito.Mockito.*
 
 class PrivilegedAudioOpenerTest {
-    private val connector = mock(ShizukuConnector::class.java)
+    private val connector = mock(LocalVoiceConnector::class.java)
     private val service = mock(IPrivilegedService::class.java)
     private val pfd = mock(ParcelFileDescriptor::class.java)
     private val port = mock(PcmSocketPort::class.java)

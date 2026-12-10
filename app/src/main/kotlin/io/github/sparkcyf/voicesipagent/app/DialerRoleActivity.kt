@@ -12,7 +12,6 @@ import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.result.contract.ActivityResultContracts
 import io.github.sparkcyf.voicesipagent.privileged.CallAccess
-import rikka.shizuku.Shizuku
 
 internal val phoneRuntimePermissions = listOf(Manifest.permission.CALL_PHONE, Manifest.permission.READ_PHONE_STATE)
 
@@ -104,10 +103,7 @@ abstract class DialerRoleActivity : ComponentActivity() {
         val rt = GatewayRuntime.get(this)
         val role = getSystemService(RoleManager::class.java)
         val held = role.isRoleHeld(RoleManager.ROLE_DIALER)
-        // Off stops our helper, but an authorized Shizuku server can restart it.
-        val helperAvailable = rt.shizuku.service != null || runCatching {
-            Shizuku.pingBinder() && Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED
-        }.getOrDefault(false)
+        val helperAvailable = rt.shizuku.service != null
         val needsSystemRequest = !held && !helperAvailable &&
             CallAccess.effective(rt.settings.callAccess, Build.VERSION.SDK_INT, held) == CallAccess.DIALER
         rt.setTakeover(true)
