@@ -20,7 +20,7 @@ import org.json.JSONObject
 import java.io.File
 
 /**
- * Picture and group messages (MMS) on the SIM phone. Needs SimBridge Gateway to be the default
+ * Picture and group messages (MMS) on the SIM phone. The gateway must be the default
  * SMS app there: Android only hands MMS to that app. Incoming MMS are downloaded with the
  * phone's own MMS service and forwarded to the main phone(s); MMS from the main phone are
  * encoded here ([MmsPdu]) and sent through the SIM.
@@ -99,7 +99,7 @@ object MmsGateway {
         val to = o.optJSONArray("to")?.let { a -> (0 until a.length()).map { a.getString(it) } }.orEmpty()
             .filter { it.count(Char::isDigit) >= 3 || '@' in it }
         if (to.isEmpty()) { report("failed", "no recipients"); return }
-        if (!isDefaultSmsApp(ctx)) { report("failed", "Make SimBridge Gateway the SMS app on the SIM phone to send picture and group messages"); return }
+        if (!isDefaultSmsApp(ctx)) { report("failed", "Make Free SIM PBX the SMS app on the SIM phone to send picture and group messages"); return }
         val parts = o.optJSONArray("parts")?.let { a ->
             (0 until a.length()).map { i -> a.getJSONObject(i).let { p ->
                 MmsPdu.Part(p.optString("type", "application/octet-stream"), Base64.decode(p.optString("data"), Base64.DEFAULT), p.optString("name").ifBlank { null })

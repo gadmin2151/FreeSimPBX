@@ -57,7 +57,7 @@ class Pairing(private val context: Context) {
         gen.initialize(KeyGenParameterSpec.Builder(ALIAS, KeyProperties.PURPOSE_SIGN)
             .setAlgorithmParameterSpec(ECGenParameterSpec("secp256r1"))
             .setDigests(KeyProperties.DIGEST_SHA256, KeyProperties.DIGEST_SHA384, KeyProperties.DIGEST_NONE)
-            .setCertificateSubject(X500Principal("CN=SimBridge Gateway ${gatewayId.take(6)}"))
+            .setCertificateSubject(X500Principal("CN=Free SIM PBX ${gatewayId.take(6)}"))
             .setCertificateSerialNumber(BigInteger(64, SecureRandom()))
             .setCertificateNotBefore(Date(System.currentTimeMillis() - 86_400_000L))
             .setCertificateNotAfter(Date(System.currentTimeMillis() + 30L * 365 * 86_400_000L))

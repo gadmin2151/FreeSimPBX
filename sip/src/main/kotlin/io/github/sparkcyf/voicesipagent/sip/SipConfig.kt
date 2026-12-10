@@ -69,7 +69,12 @@ data class SipConfig(
     val authEveryRequest: Boolean = true,
     /** Client TLS: keep-alive ping interval (RFC 5626 CRLF). */
     val keepAliveSec: Int = 120,
-)
+    /** Use individual accounts for the gateway's standard SIP/UDP clients. */
+    val useRegistrarAccounts: Boolean = false,
+    val registrarAccounts: Map<String, String> = emptyMap(),
+) {
+    override fun toString() = "SipConfig(account=$account, serverMode=$serverMode, localPort=$localPort)"
+}
 
 data class TlsSettings(val sslContext: SSLContext, val port: Int)
 

@@ -1,15 +1,15 @@
 name: Compatibility report
-description: Tell others whether SimBridge works on your SIM phone
+description: Report whether Free SIM PBX bridges two-way call audio on your Android phone
 title: "Compatibility: "
 labels: [compatibility]
 body:
   - type: input
     id: phone
-    attributes: { label: SIM phone (maker and model), placeholder: "Samsung Galaxy A56" }
+    attributes: { label: SIM phone (maker and model), placeholder: "Google Pixel 8" }
     validations: { required: true }
   - type: input
     id: android
-    attributes: { label: Android version / skin, placeholder: "Android 17, One UI 9" }
+    attributes: { label: Android version and build number }
     validations: { required: true }
   - type: dropdown
     id: result
@@ -22,7 +22,7 @@ body:
     attributes: { label: Cellular audio method that works (SIM phone → ⚙ → Cellular audio), placeholder: "Direct telephony" }
   - type: textarea
     id: test
-    attributes: { label: Result of Dashboard → Calls → "Does it work on my phone?" (optional) }
+    attributes: { label: Inbound and outbound call test results }
   - type: textarea
     id: notes
     attributes: { label: Notes (Shizuku version, quirks) }

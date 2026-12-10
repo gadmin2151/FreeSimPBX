@@ -122,8 +122,9 @@ class GatewayRuntime private constructor(context: Context) {
     }
 
     fun setLegacyUdp(on: Boolean) = worker.execute {
+        if (pairing.legacyUdp == on) return@execute
         pairing.legacyUdp = on
-        startSip()
+        restartSip()
     }
     private val _dialerMessage = MutableStateFlow("")
     val dialerMessage: StateFlow<String> = _dialerMessage
@@ -232,7 +233,7 @@ class GatewayRuntime private constructor(context: Context) {
             }
         }
         if (SystemClock.elapsedRealtime() < 15 * 60_000L) {
-            alerts.post(GatewayAlertKind.RESTART, "🔄 The SIM phone restarted and SimBridge Gateway is running again.")
+            alerts.post(GatewayAlertKind.RESTART, "🔄 The SIM phone restarted and Free SIM PBX is running again.")
         }
         shizuku.addListener { state, svc ->
             val detail = shizuku.detail
@@ -617,6 +618,8 @@ class GatewayRuntime private constructor(context: Context) {
                     serverMode = s.serverMode,
                     registrarLeaseSec = s.registrarLeaseSec,
                     registrarPassword = s.registrarPassword,
+                    useRegistrarAccounts = s.serverMode,
+                    registrarAccounts = s.registrarAccounts,
                     // Device-in-itself: SimBridge phones use pinned TLS + SRTP; plain UDP only if
                     // the user allows other SIP apps. Nothing is accepted over mobile data.
                     tls = if (s.serverMode) runCatching { TlsSettings(pairing.serverContext(), pairing.tlsPort) }
@@ -807,7 +810,8 @@ class GatewayRuntime private constructor(context: Context) {
 
     // ------------------------------------------------------------ external controls
 
-    fun applySettings(new: GatewaySettings) = worker.execute {
+    fun applySettings(requested: GatewaySettings) = worker.execute {
+        val new = requested.copy(registrarAccounts = settings.registrarAccounts)
         require(new.audioMethod in 0..2 && new.callAccess in 0..2) { "unknown platform setting" }
         if (hasActiveWork()) {
             pendingSettings = new
@@ -826,6 +830,29 @@ class GatewayRuntime private constructor(context: Context) {
         configureCallAccess()
         runSetup()
         updateReadiness()
+    }
+
+    fun addSipAccount(username: String) = editSipAccounts { accounts ->
+        if (isSipAccountName(username) && username !in accounts) {
+            accounts + (username to Pairing.newPassword())
+        } else accounts
+    }
+
+    fun changeSipAccountPassword(username: String) = editSipAccounts { accounts ->
+        if (username in accounts) accounts + (username to Pairing.newPassword()) else accounts
+    }
+
+    fun deleteSipAccount(username: String) = editSipAccounts { accounts -> accounts - username }
+
+    private fun editSipAccounts(edit: (Map<String, String>) -> Map<String, String>) = worker.execute {
+        val current = settings
+        val accounts = edit(current.registrarAccounts)
+        if (accounts == current.registrarAccounts) return@execute
+        val updated = current.copy(registrarAccounts = accounts)
+        settingsStore.save(updated)
+        sipAgent?.updateRegistrarAccounts(accounts)
+        _settings.value = updated
+        pendingSettings = pendingSettings?.copy(registrarAccounts = accounts)
     }
 
     /** pjsip info-level logging; takes effect immediately, persisted for the next start. */

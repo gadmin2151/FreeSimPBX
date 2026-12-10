@@ -13,6 +13,7 @@ import java.util.concurrent.ScheduledFuture
 
 /** Server mode: one registered main phone; [ip] is its binding key (see SipUserAgent.bindingKey). */
 internal class PhoneBinding(val ip: String, @Volatile var contactUri: String, @Volatile var addr: InetSocketAddress) {
+    val managedAccount get() = ip.startsWith("account:")
     val since = System.nanoTime()
     var expiry: ScheduledFuture<*>? = null
 }

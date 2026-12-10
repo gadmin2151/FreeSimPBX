@@ -39,6 +39,6 @@ class AppNotifications : NotificationListenerService() {
         private const val PREFS = "control"
         fun chosen(c: Context): Set<String> = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getStringSet("notif_apps", emptySet()).orEmpty()
         fun choose(c: Context, apps: Set<String>) = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putStringSet("notif_apps", apps).apply()
-        const val COMPONENT = "io.github.simbridge.gateway/io.github.sparkcyf.voicesipagent.app.AppNotifications"
+        fun component(c: Context) = "${c.packageName}/${AppNotifications::class.java.name}"
     }
 }

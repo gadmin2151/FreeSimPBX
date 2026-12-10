@@ -87,6 +87,7 @@ class SipUserAgent(
     private val issuedNonces = HashMap<String, Long>()          // nonce -> issuedAt (ms)
     private val authFailTimes = HashMap<String, ArrayDeque<Long>>() // source IP -> recent failure times
     private val authBanUntil = HashMap<String, Long>()          // source IP -> banned until (ms)
+    private var registrarAccounts = config.registrarAccounts.toMap()
 
     private val account get() = config.account
     // Identity used when we originate (device-in-itself mode has no configured account).
@@ -112,10 +113,27 @@ class SipUserAgent(
     val registeredPhones: Int get() = bindings.size
     /** Addresses of the phones registered now (server mode). */
     val phoneAddresses: List<String> get() = bindings.values.mapNotNull { it.addr.address?.hostAddress }.distinct()
-    private fun bindingFor(from: InetSocketAddress) =
-        bindings.values.firstOrNull { it.addr == from } ?: bindings.values.firstOrNull { it.addr.address == from.address }
+    private fun bindingFor(from: InetSocketAddress): PhoneBinding? {
+        val paired = pairedBindings()
+        return paired.firstOrNull { it.addr == from } ?: paired.firstOrNull { it.addr.address == from.address }
+    }
     private fun bindingKey(contactUser: String, from: InetSocketAddress) =
         if (contactUser.startsWith("phone-")) contactUser else from.address.hostAddress
+    private fun accountBindingKey(username: String) = "account:$username"
+    private fun usesRegistrarAccounts(from: InetSocketAddress): Boolean =
+        config.serverMode && config.useRegistrarAccounts && !transport.reliableFor(from)
+
+    private fun pairedBindings() = bindings.values.filterNot { it.managedAccount }
+
+    /** Replace managed credentials without interrupting other registrations or ongoing calls. */
+    fun updateRegistrarAccounts(accounts: Map<String, String>) {
+        val updated = accounts.toMap()
+        post {
+            val changed = registrarAccounts.keys.filter { registrarAccounts[it] != updated[it] }
+            registrarAccounts = updated
+            changed.forEach { dropBinding(accountBindingKey(it), "account updated") }
+        }
+    }
     /** Domain to use in locally generated URIs (our LAN IP when no account domain is set). */
     internal val selfDomain: String get() = localDomain
 
@@ -127,7 +145,14 @@ class SipUserAgent(
         stopping = false
         val handler: (SipMessage, InetSocketAddress) -> Unit = { msg, from -> post { onMessage(msg, from) } }
         if (config.serverMode) {
-            val udp = if (config.udpEnabled || config.tls == null) UdpSipTransport(config.localPort, log, config.sourceFilter, handler) else null
+            if (config.useRegistrarAccounts && !config.udpEnabled && config.tls == null) {
+                started = false
+                setStatus(false, "no enabled SIP transport")
+                return@post
+            }
+            val udp = if (config.udpEnabled || config.tls == null) {
+                UdpSipTransport(config.localPort, log, config.sourceFilter, handler)
+            } else null
             val tls = config.tls?.let {
                 TlsServerTransport(it.port, it.sslContext, log, config.sourceFilter, handler) { addr ->
                     post { bindings.values.filter { b -> b.addr == addr }.forEach { b -> dropBinding(b.ip, "disconnected") } }
@@ -236,14 +261,15 @@ class SipUserAgent(
      */
     fun sendMessage(fromNumber: String?, text: String, displayName: String? = null, meta: TextMeta = TextMeta(),
                     onResult: (Boolean) -> Unit = {}): Boolean {
-        val phones = bindings.values.toList()
+        val phones = pairedBindings()
         if (phones.isEmpty()) return false
         val agg = Aggregate(phones.size, onResult)
         post {
             val fromUser = (fromNumber ?: "sms").filter { it.isLetterOrDigit() || it == '+' }.ifEmpty { "sms" }
             for (b in phones) {
                 val from = NameAddr(displayName ?: fromNumber, "sip:$fromUser@$localDomain").withTag(newTag())
-                val req = newRequest("MESSAGE", b.contactUri, from, NameAddr(null, b.contactUri), newCallId(), 1)
+                val req = newRequest("MESSAGE", b.contactUri, from, NameAddr(null, b.contactUri), newCallId(), 1,
+                    destination = b.addr)
                 req.headers.add("Content-Type", "text/plain;charset=UTF-8")
                 meta.writeTo(req.headers)
                 req.body = text.toByteArray(Charsets.UTF_8)
@@ -260,13 +286,15 @@ class SipUserAgent(
      */
     fun sendControl(json: String, to: InetSocketAddress? = null, onResult: (Int?) -> Unit = {}): Boolean {
         if (config.serverMode) {
-            val phones = bindings.values.filter { to == null || it.addr == to }.ifEmpty { if (to != null) bindings.values.toList() else emptyList() }
+            val paired = pairedBindings()
+            val phones = if (to == null) paired else paired.filter { it.addr == to }.ifEmpty { paired }
             if (phones.isEmpty()) return false
             val agg = Aggregate(phones.size) { ok -> onResult(if (ok) 200 else null) }
             post {
                 for (b in phones) {
                     val from = NameAddr("SimBridge", "sip:gateway@$localDomain").withTag(newTag())
-                    val req = newRequest("MESSAGE", b.contactUri, from, NameAddr(null, b.contactUri), newCallId(), 1)
+                    val req = newRequest("MESSAGE", b.contactUri, from, NameAddr(null, b.contactUri), newCallId(), 1,
+                        destination = b.addr)
                     req.headers.add("Content-Type", CONTROL_TYPE)
                     req.body = json.toByteArray(Charsets.UTF_8)
                     sendClient(req, b.addr) { r -> if (r == null || !r.isProvisional) agg.done(r?.code in 200..299) }
@@ -396,27 +424,38 @@ class SipUserAgent(
             if (req.method != "ACK") transport.send(buildResponse(req, 400), from)
             return
         }
+        val managed = usesRegistrarAccounts(from)
+        val activeCall = calls[req.callId]
+        if (managed && req.method != "REGISTER" && activeCall != null && activeCall.peerAddr != from) {
+            if (req.method != "ACK") transport.send(buildResponse(req, 481), from)
+            return
+        }
         if (req.method == "ACK") {
             serverTxs[txKey(req.topVia?.branch, "INVITE")]?.onAck()
             calls[req.callId]?.onAck(req)
             return
         }
-        if (config.serverMode && req.method == "REGISTER") {
-            onRegister(req, from)
-            return
-        }
         serverTxs[txKey(req.topVia?.branch, req.method)]?.let {
-            it.onRetransmission()
+            if (!managed || it.source == from) it.onRetransmission()
             return
         }
+        if (config.serverMode && req.method == "REGISTER") {
+            onRegister(req, from, managed)
+            return
+        }
+        if (managed && req.method == "MESSAGE") {
+            transport.send(buildResponse(req, 405, toTag = newTag()), from)
+            return
+        }
+        val username = req.from?.sipUri?.user
         if (config.serverMode && (req.method == "INVITE" || req.method == "MESSAGE") && req.to?.tag == null &&
-            calls[req.callId] == null && config.registrarPassword.isNotEmpty() &&
-            (config.authEveryRequest || !fromRegisteredPhone(from))) {
+            activeCall == null && (managed || (config.registrarPassword.isNotEmpty() &&
+                (config.authEveryRequest || !fromRegisteredPhone(from))))) {
             // Every new call or text must carry fresh credentials (single-use nonce), so a spoofed
             // source address alone can't use the SIM. A valid answer also re-learns the phone
             // (e.g. right after we restarted, before its next REGISTER).
-            if (!requestAuthPassed(req, from, req.method)) return
-            if (bindingFor(from)?.addr != from) {
+            if (!requestAuthPassed(req, from, managed, username)) return
+            if (!managed && bindingFor(from)?.addr != from) {
                 val user = req.headers["Contact"]?.let { NameAddr.parse(it) }?.let { SipUri.parse(it.uri)?.user }
                     ?: req.from?.sipUri?.user ?: "phone"
                 learnPeer(req.from?.sipUri?.user, user, from, config.registrarLeaseSec.coerceIn(30, 86_400))
@@ -432,6 +471,11 @@ class SipUserAgent(
         serverTxs[tx.key] = tx
         val call = calls[req.callId]
         val toTag = req.to?.tag
+        val peer = if (managed) {
+            username?.let { bindings[accountBindingKey(it)] }?.takeIf { it.addr == from }
+        } else if (config.serverMode) {
+            bindingFor(from)
+        } else null
         when {
             req.method == "CANCEL" -> {
                 val inviteTx = serverTxs[txKey(req.topVia?.branch, "INVITE")]
@@ -444,11 +488,11 @@ class SipUserAgent(
             }
             call != null && (toTag != null || req.method == "INVITE") -> call.onInDialogRequest(req, tx)
             toTag != null -> tx.respond(buildResponse(req, 481))
-            config.serverMode && (req.method == "INVITE" || req.method == "MESSAGE") && !fromRegisteredPhone(from) -> {
+            config.serverMode && (req.method == "INVITE" || req.method == "MESSAGE") && peer == null -> {
                 log.warn("${req.method} from unregistered ${from.address?.hostAddress} rejected")
                 tx.respond(buildResponse(req, 403, toTag = newTag()))
             }
-            req.method == "INVITE" -> onNewInvite(req, tx)
+            req.method == "INVITE" -> onNewInvite(req, tx, peer, managed)
             req.method == "MESSAGE" && config.serverMode -> onPhoneMessage(req, tx)
             req.method == "MESSAGE" -> onServerMessage(req, tx)
             req.method == "OPTIONS" -> tx.respond(buildResponse(req, 200, toTag = newTag()).also { addCapabilities(it) })
@@ -538,21 +582,20 @@ class SipUserAgent(
         sendClient(req) { handle(it) }
     }
 
-    private fun onNewInvite(req: SipRequest, tx: ServerTransaction) {
+    private fun onNewInvite(req: SipRequest, tx: ServerTransaction, peer: PhoneBinding?, managed: Boolean) {
         val handler = incomingHandler
         // X-VSA-Dial: the number to dial when the PBX keeps the Request-URI user as our own AoR
         // (needed behind registrar-based proxies such as Flexisip).
-        val target = req.headers["X-VSA-Dial"]?.trim()?.takeIf { it.isNotEmpty() }
+        val target = req.headers["X-VSA-Dial"]?.takeUnless { managed }?.trim()?.takeIf { it.isNotEmpty() }
             ?: SipUri.parse(req.uri)?.user ?: req.to?.sipUri?.user
-        val pai = req.headers["P-Asserted-Identity"]?.let(NameAddr::parse)
+        val pai = req.headers["P-Asserted-Identity"]?.takeUnless { managed }?.let(NameAddr::parse)
         val fromAddr = req.from!!
         val caller = Party(
             number = pai?.sipUri?.user ?: fromAddr.sipUri?.user,
             displayName = pai?.displayName ?: fromAddr.displayName,
             sim = req.headers[TextMeta.SIM]?.trim()?.toIntOrNull()?.takeIf { it in 1..4 },
         )
-        val call = SipCall(this, LegDirection.INBOUND, caller, target, req.callId!!, newTag(),
-            if (config.serverMode) bindingFor(tx.source) else null)
+        val call = SipCall(this, LegDirection.INBOUND, caller, target, req.callId!!, newTag(), peer)
         log.info("incoming INVITE to ${redactNumber(target)} from ${redactNumber(caller.number)}")
         if (handler == null || stopping) {
             tx.respond(buildResponse(req, 480, toTag = call.localTag))
@@ -570,17 +613,12 @@ class SipUserAgent(
     private val authBanMs = 600_000L      // 10 minutes
 
     /**
-     * Challenge/verify a REGISTER when a registrar password is set. Returns true to let the REGISTER
-     * through, false when it was handled here (401 sent, or silently dropped as banned/over-limit).
-     */
-    private fun registrarAuthPassed(req: SipRequest, from: InetSocketAddress): Boolean = requestAuthPassed(req, from, "REGISTER")
-
-    /**
      * Server mode: digest-check any request from the phone. Returns true when it carries valid
      * credentials; otherwise answers 401 with a fresh challenge (or drops it while banned).
      */
-    private fun requestAuthPassed(req: SipRequest, from: InetSocketAddress, method: String): Boolean {
-        if (config.registrarPassword.isEmpty()) return true
+    private fun requestAuthPassed(req: SipRequest, from: InetSocketAddress, managed: Boolean, username: String?): Boolean {
+        val password = if (managed) registrarAccounts[username]?.takeIf { it.isNotEmpty() } else config.registrarPassword
+        if (!managed && password.isNullOrEmpty()) return true
         val ip = from.address?.hostAddress ?: ""
         val now = System.currentTimeMillis()
         authBanUntil[ip]?.let { until ->
@@ -592,10 +630,12 @@ class SipUserAgent(
         }
         val authHeader = req.headers["Authorization"]
         val cred = authHeader?.let { DigestAuth.parseCredentials(it) }
-        val ok = cred != null && DigestAuth.verify(cred, method, config.registrarPassword) { nonce ->
-            val issuedAt = issuedNonces[nonce]
-            issuedAt != null && now - issuedAt <= nonceTtlMs
-        }
+        val ok = password != null && cred != null &&
+            (!managed || (cred.username == username && cred.realm == config.registrarRealm && cred.uri == req.uri)) &&
+            DigestAuth.verify(cred, req.method, password) { nonce ->
+                val issuedAt = issuedNonces[nonce]
+                issuedAt != null && now - issuedAt <= nonceTtlMs
+            }
         if (ok) {
             authFailTimes.remove(ip); authBanUntil.remove(ip)
             (transport as? ServerTransport)?.trust(from)
@@ -637,42 +677,50 @@ class SipUserAgent(
         return nonce
     }
 
-    /** Registrar for device-in-itself mode: remember where the single softphone can be reached. */
-    private fun onRegister(req: SipRequest, from: InetSocketAddress) {
-        if (!registrarAuthPassed(req, from)) return
+    /** Register a standard SIP account or a paired phone. */
+    private fun onRegister(req: SipRequest, from: InetSocketAddress, managed: Boolean) {
         val contactHeader = req.headers["Contact"]
-        val aorUser = req.from?.sipUri?.user ?: req.to?.sipUri?.user
+        val fromUser = req.from?.sipUri?.user
+        val toUser = req.to?.sipUri?.user
+        val aorUser = if (managed) toUser?.takeIf { it == fromUser } else fromUser ?: toUser
+        if (!requestAuthPassed(req, from, managed, aorUser)) return
+        val accountKey = if (managed && aorUser != null) accountBindingKey(aorUser) else null
         val contactNa = contactHeader?.let { NameAddr.parse(it) }
         val expires = contactNa?.params?.get("expires")?.toIntOrNull()
             ?: req.headers["Expires"]?.trim()?.toIntOrNull() ?: 3600
         val deregister = expires <= 0 || contactHeader == null || contactHeader.contains("*")
         val lease = config.registrarLeaseSec.coerceIn(30, 86_400)
-        // Grant a generous lease so the phone refreshes at ~half of it; brief background Doze on the
-        // softphone no longer drops the registration. We advertise [lease] but keep the last contact
-        // for about twice that (holdMs) before giving up, so a few missed refreshes still ring through.
-        val granted = if (deregister) 0 else minOf(if (expires <= 0) lease else expires, lease)
+        val granted = if (deregister) 0 else minOf(expires, lease)
         if (deregister) {
-            bindings.values.filter { it.addr == from }.forEach { dropBinding(it.ip, "unregistered") }
+            if (accountKey != null) dropBinding(accountKey, "unregistered")
+            else bindings.values.filter { it.addr == from }.forEach { dropBinding(it.ip, "unregistered") }
         } else {
             val cUser = contactNa?.let { SipUri.parse(it.uri)?.user } ?: aorUser ?: "phone"
-            learnPeer(aorUser, cUser, from, granted)
+            learnPeer(aorUser, cUser, from, granted, accountKey)
         }
         val resp = buildResponse(req, 200, toTag = newTag())
         if (contactHeader != null) resp.headers.add("Contact", "$contactHeader;expires=$granted")
         resp.headers.add("Expires", granted.toString())
-        transport.send(resp, from)
+        if (managed) {
+            val tx = ServerTransaction(this, req, from)
+            serverTxs[tx.key] = tx
+            tx.respond(resp)
+        } else transport.send(resp, from)
     }
 
     /** Server mode: remember where the single phone is reachable (from a REGISTER or an authenticated request). */
-    private fun learnPeer(aorUser: String?, contactUser: String, from: InetSocketAddress, granted: Int) {
+    private fun learnPeer(aorUser: String?, contactUser: String, from: InetSocketAddress, granted: Int, accountKey: String? = null) {
         // Reach the phone at the address the request actually came from (NAT/roaming friendly).
-        val ip = bindingKey(contactUser, from)
+        val ip = accountKey ?: bindingKey(contactUser, from)
         val contact = "sip:$contactUser@${from.address.hostAddress}:${from.port}"
         // A SimBridge phone that was registered under its address before (older version, or a
         // restart in the middle of an update) is the same device: drop the old binding.
-        if (ip != from.address.hostAddress) bindings[from.address.hostAddress]?.let { dropBinding(it.ip, "now registered as $contactUser") }
-        if (bindings.size >= MAX_PHONES && !bindings.containsKey(ip)) {
-            bindings.values.minByOrNull { it.since }?.let { dropBinding(it.ip, "replaced by a newer phone") }
+        if (accountKey == null) {
+            if (ip != from.address.hostAddress) bindings[from.address.hostAddress]?.let { dropBinding(it.ip, "now registered as $contactUser") }
+            val paired = pairedBindings()
+            if (paired.size >= MAX_PHONES && !bindings.containsKey(ip)) {
+                paired.minByOrNull { it.since }?.let { dropBinding(it.ip, "replaced by a newer phone") }
+            }
         }
         val b = bindings.getOrPut(ip) { PhoneBinding(ip, contact, from) }
         b.contactUri = contact; b.addr = from
@@ -683,7 +731,7 @@ class SipUserAgent(
         // SDP and Contact point somewhere the phone can actually reach.
         routeTo(from.address)?.hostAddress?.let { if (it != localIp) { log.info("local address now $it"); localIp = it } }
         b.expiry?.cancel(false)
-        val holdMs = granted.toLong() * 2 * 1000 + 30_000
+        val holdMs = if (accountKey != null) granted * 1000L else granted * 2000L + 30_000L
         b.expiry = schedule(holdMs) { dropBinding(ip, "registration expired (no refresh for ${holdMs / 1000}s)") }
         setStatus(true, if (bindings.size > 1) "${bindings.size} phones registered" else "phone registered: ${redactNumber(aorUser)}")
         log.info("phone registered: $contactUser @ ${from.address.hostAddress}:${from.port} lease=${granted}s hold=${holdMs / 1000}s (${bindings.size} total)")
@@ -751,11 +799,20 @@ class SipUserAgent(
         calls[call.callId] = call
     }
 
-    internal fun contactUri(): String =
-        "sip:$localUser@$localIp:$localPort" + if (viaProto() == "TLS") ";transport=tls" else ""
+    internal fun contactUri(destination: InetSocketAddress? = null): String {
+        val proto = viaProto(destination)
+        return "sip:$localUser@$localIp:${localPortFor(proto)}" + if (proto == "TLS") ";transport=tls" else ""
+    }
 
-    private fun viaProto(): String =
-        if (::serverAddr.isInitialized) transport.protoFor(serverAddr) else if (isTlsClient) "TLS" else "UDP"
+    private fun viaProto(destination: InetSocketAddress?): String = when {
+        destination != null -> transport.protoFor(destination)
+        ::serverAddr.isInitialized -> transport.protoFor(serverAddr)
+        isTlsClient -> "TLS"
+        else -> "UDP"
+    }
+
+    private fun localPortFor(proto: String): Int =
+        (if (proto == "TLS") tlsPort else udpPort) ?: localPort
 
     internal fun newRequest(
         method: String,
@@ -766,9 +823,11 @@ class SipUserAgent(
         cseq: Long,
         routes: List<String> = emptyList(),
         branch: String = newBranch(),
+        destination: InetSocketAddress? = null,
     ): SipRequest {
         val h = SipHeaders()
-        h.add("Via", "SIP/2.0/${viaProto()} $localIp:$localPort;branch=$branch;rport")
+        val proto = viaProto(destination)
+        h.add("Via", "SIP/2.0/$proto $localIp:${localPortFor(proto)};branch=$branch;rport")
         routes.forEach { h.add("Route", it) }
         h.add("Max-Forwards", "70")
         h.add("From", from.toString())

@@ -12,10 +12,15 @@ import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
+import org.json.JSONObject
+
+private val SipAccountName = Regex("[A-Za-z0-9][A-Za-z0-9_.-]{0,31}")
+
+internal fun isSipAccountName(username: String): Boolean = SipAccountName.matches(username)
 
 data class GatewaySettings(
     /** Master switch; call cleanup and default-dialer restoration may finish later. */
-    val takeover: Boolean = true,
+    val takeover: Boolean = false,
     /** Retain the role on switch-off instead of returning to the saved dialer. */
     val keepDefaultDialer: Boolean = false,
     /** Mute local call output while bridged. Telecom manages microphone mute independently. */
@@ -34,12 +39,10 @@ data class GatewaySettings(
     val localSipPort: Int = 5062,
     /** Server mode: lease (seconds) granted to the softphone; longer survives background Doze. */
     val registrarLeaseSec: Int = 600,
-    /**
-     * Server mode: password the softphone must present to REGISTER (SIP digest auth). Empty = no
-     * authentication (anyone who reaches the port can register and dial out) — set one before
-     * exposing the gateway to the internet. Sealed on disk like the upstream SIP password.
-     */
+    /** TLS pairing secret for SimBridge companion devices. */
     val registrarPassword: String = "",
+    /** Independent credentials for ordinary SIP clients. */
+    val registrarAccounts: Map<String, String> = emptyMap(),
     /** SIP extension / DID that receives cellular inbound calls; blank = the SIP username (trunk DID). */
     val inboundTarget: String = "",
     /** Comma-separated; empty = any number may be dialed out. */
@@ -87,7 +90,7 @@ class SettingsStore(context: Context) {
     private val prefs = context.getSharedPreferences("gateway", Context.MODE_PRIVATE)
 
     fun load(): GatewaySettings = GatewaySettings(
-        takeover = prefs.getBoolean("takeover", true),
+        takeover = prefs.getBoolean("takeover", false),
         keepDefaultDialer = prefs.getBoolean("keep_default_dialer", false),
         muteEarpiece = prefs.getBoolean("mute_earpiece", true),
         server = prefs.getString("server", "")!!,
@@ -101,6 +104,7 @@ class SettingsStore(context: Context) {
         localSipPort = prefs.getInt("local_sip_port", 5062),
         registrarLeaseSec = prefs.getInt("registrar_lease_sec", 600).takeIf { it in 30..86400 } ?: 600,
         registrarPassword = prefs.getString("registrar_password_sealed", null)?.let(::unseal).orEmpty(),
+        registrarAccounts = loadRegistrarAccounts(),
         inboundTarget = prefs.getString("inbound_target", "")!!,
         allowedPrefixes = prefs.getString("allowed_prefixes", "")!!,
         busyPolicy = runCatching { BusyPolicy.valueOf(prefs.getString("busy_policy", "REJECT")!!) }.getOrDefault(BusyPolicy.REJECT),
@@ -129,6 +133,7 @@ class SettingsStore(context: Context) {
             .putInt("local_sip_port", s.localSipPort)
             .putInt("registrar_lease_sec", s.registrarLeaseSec)
             .putString("registrar_password_sealed", seal(s.registrarPassword))
+            .putString(REGISTRAR_ACCOUNTS_KEY, seal(JSONObject(s.registrarAccounts).toString()))
             .putString("inbound_target", s.inboundTarget.trim())
             .putString("allowed_prefixes", s.allowedPrefixes.trim())
             .putString("busy_policy", s.busyPolicy.name)
@@ -138,6 +143,17 @@ class SettingsStore(context: Context) {
             .putBoolean("server_mode", s.serverMode)
             .putString("ui_lang", s.uiLanguage)
             .apply()
+    }
+
+    private fun loadRegistrarAccounts(): Map<String, String> {
+        val json = prefs.getString(REGISTRAR_ACCOUNTS_KEY, null)?.let(::unseal) ?: return emptyMap()
+        return runCatching {
+            val accounts = JSONObject(json)
+            accounts.keys().asSequence().associateWith(accounts::getString)
+        }.getOrElse {
+            AppLog.w("stored SIP accounts unreadable", it)
+            emptyMap()
+        }
     }
 
     private fun key(): SecretKey {
@@ -172,5 +188,6 @@ class SettingsStore(context: Context) {
 
     companion object {
         private const val KEY_ALIAS = "sip-password"
+        private const val REGISTRAR_ACCOUNTS_KEY = "registrar_accounts_sealed"
     }
 }

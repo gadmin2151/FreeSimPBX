@@ -40,19 +40,20 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import io.github.sparkcyf.voicesipagent.gateway.BusyPolicy
 import io.github.sparkcyf.voicesipagent.privileged.HealthKeys
 import io.github.sparkcyf.voicesipagent.privileged.AudioMethod
 import io.github.sparkcyf.voicesipagent.privileged.CallAccess
@@ -66,15 +67,18 @@ class MainActivity : DialerRoleActivity() {
         setContent {
             GatewayTheme {
                 val message by roleMessage.collectAsState()
-                var advanced by remember { mutableStateOf(false) }
-                androidx.activity.compose.BackHandler(enabled = advanced) { advanced = false }
+                var advanced by rememberSaveable { mutableStateOf(false) }
+                var tab by rememberSaveable { mutableStateOf(PbxTab.Overview) }
+                androidx.activity.compose.BackHandler(enabled = advanced || tab != PbxTab.Overview) {
+                    if (advanced) advanced = false else tab = PbxTab.Overview
+                }
                 if (advanced) {
                     AdvancedScaffold(onBack = { advanced = false }) { m ->
                         Screen(runtime, m, ::requestDialer, ::switchDialer,
                             ::chooseDialerInSettings, ::cancelDialerChange, ::setTakeoverFromUi, message)
                     }
                 } else {
-                    ModernScreen(runtime, ::setTakeoverFromUi) { advanced = true }
+                    ModernScreen(runtime, tab, { tab = it }, ::setTakeoverFromUi) { advanced = true }
                 }
             }
         }
@@ -89,13 +93,13 @@ private fun Screen(rt: GatewayRuntime, modifier: Modifier, requestDialer: () -> 
     val cur by rt.settingsFlow.collectAsState()
     val locale = LocalConfiguration.current.locales[0]
     currentUiLang = if (locale.language == "zh" && locale.script != "Hant" &&
-        locale.country !in setOf("TW", "HK", "MO")) UiLang.ZH else UiLang.EN
+        locale.country !in setOf("TW", "HK", "MO")) UiLang.ZH else UiLang.of(cur.uiLanguage)
     Column(
         modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-            Text("GSMtoSIP", style = MaterialTheme.typography.headlineSmall)
+            Text(stringResource(R.string.app_name), style = MaterialTheme.typography.headlineSmall)
             Row(verticalAlignment = Alignment.CenterVertically) {
                 val lang = UiLang.of(cur.uiLanguage)
                 TextButton(onClick = { rt.setUiLanguage("ru") }, enabled = lang != UiLang.RU) { Text("РУ") }
@@ -280,13 +284,10 @@ private fun SettingsSection(rt: GatewayRuntime) {
     var port by remember(cur) { mutableStateOf(cur.port.toString()) }
     var user by remember(cur) { mutableStateOf(cur.username) }
     var password by remember(cur) { mutableStateOf(cur.password) }
-    var target by remember(cur) { mutableStateOf(cur.inboundTarget) }
-    var prefixes by remember(cur) { mutableStateOf(cur.allowedPrefixes) }
     var domain by remember(cur) { mutableStateOf(cur.domain) }
     var stack by remember(cur) { mutableStateOf(cur.sipStack) }
     var transport by remember(cur) { mutableStateOf(SipTransport.of(cur.sipTransport) ?: SipTransport.UDP) }
     var srtp by remember(cur) { mutableStateOf(SrtpPolicy.of(cur.srtp) ?: SrtpPolicy.OPTIONAL) }
-    var busy by remember(cur) { mutableStateOf(cur.busyPolicy) }
     var lease by remember(cur) { mutableStateOf(cur.registrarLeaseSec.toString()) }
     var regPassword by remember(cur) { mutableStateOf(cur.registrarPassword) }
     val builtin = stack == SipStack.BUILTIN
@@ -299,11 +300,12 @@ private fun SettingsSection(rt: GatewayRuntime) {
                 "Off: this gateway registers to an external PBX / SIP server. Fill in PBX host, user and password below.", "关闭时，网关会注册到外部 PBX 或 SIP 服务器。请填写下方的主机地址、用户名和密码。")
         }
         Field(t("Порт регистратора", "Local SIP port (registrar listens here)", "本地 SIP 端口（注册服务监听端口）"), localPort, KeyboardType.Number, info = "local_port") { localPort = it }
-        if (serverMode) Text(t("Укажи в софтфоне  <IP этого телефона>:$localPort  по UDP.", "Point your softphone at  <this phone's IP>:$localPort  over UDP.", "将软电话指向 <本机 IP>:$localPort，传输协议选 UDP。"),
+        if (serverMode) Text(t("Создайте аккаунт и включите SIP по UDP в разделе «Добавочные». Укажите в софтфоне IP этого телефона и порт $localPort.",
+            "Add an account and enable SIP over UDP under Extensions. Enter this phone's IP and port $localPort in the softphone.",
+            "在分机页面添加帐户并启用 SIP over UDP，然后在软电话中输入本机 IP 和端口 $localPort。"),
             style = MaterialTheme.typography.bodySmall)
         Field(t("Аренда регистрации (сек)", "Registration lease (sec)", "注册有效期（秒）"), lease, KeyboardType.Number, info = "lease") { lease = it }
-        // Password, SIP stack, transport and SRTP are set by pairing (Security card) in 2.0:
-        // TLS 5063 with SRTP for paired phones, plain UDP only with "Allow other SIP apps".
+        // Pairing sets the shared TLS password. The SIP accounts card manages UDP credentials.
         LabelWithInfo(if (serverMode) t("Внешняя АТС (необязательно в режиме «устройство в себе»)", "External PBX (optional in device-in-itself mode)", "外部 PBX（内置服务器模式下可选）") else t("Внешняя АТС", "External PBX", "外部 PBX"),
             "pbx", style = MaterialTheme.typography.bodySmall)
         Field(t("Адрес АТС (PBX host)", "PBX host", "PBX 主机地址"), server) { server = it }
@@ -314,12 +316,6 @@ private fun SettingsSection(rt: GatewayRuntime) {
             value = password, onValueChange = { password = it }, label = { Text(t("Пароль", "Password", "密码")) },
             visualTransformation = PasswordVisualTransformation(), singleLine = true, modifier = Modifier.fillMaxWidth(),
         )
-        Field(t("Куда переводить входящие (пусто = логин)", "Cellular inbound -> SIP target (blank = username)", "蜂窝来电的 SIP 转接目标（留空则使用用户名）"), target, info = "inbound_target") { target = it }
-        Field(t("Префиксы для исходящих (через запятую, пусто = любой)", "Allowed dial-out prefixes (comma separated, empty = any)", "允许的外拨号码前缀（用逗号分隔，留空则不限）"), prefixes, info = "prefixes") { prefixes = it }
-        Choice(t("Второй звонок при занятости", "Second call while busy", "通话中的第二个来电"), BusyPolicy.entries, busy,
-            { when (it) { BusyPolicy.REJECT -> t("Отклонять", "Reject", "拒接"); BusyPolicy.IGNORE -> t("Отдать звонилке", "Leave to phone", "交给系统电话应用") } }, info = "busy") {
-            busy = it
-        }
         Button(onClick = {
             rt.applySettings(
                 cur.copy(
@@ -328,8 +324,8 @@ private fun SettingsSection(rt: GatewayRuntime) {
                     registrarLeaseSec = lease.toIntOrNull()?.takeIf { it in 30..86400 } ?: cur.registrarLeaseSec,
                     registrarPassword = regPassword,
                     server = server, port = port.toIntOrNull() ?: transport.defaultPort, username = user, password = password,
-                    inboundTarget = target, allowedPrefixes = prefixes, domain = domain,
-                    sipStack = stack, sipTransport = transport.id, srtp = srtp.id, busyPolicy = busy,
+                    domain = domain,
+                    sipStack = stack, sipTransport = transport.id, srtp = srtp.id,
                 ),
             )
         }) { Text(t("Сохранить и применить", "Save & apply", "保存并应用")) }

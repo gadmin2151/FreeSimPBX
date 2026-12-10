@@ -34,7 +34,8 @@ internal class SipCall(
     private val log = ua.logger
     private val config = ua.sipConfig
     /** Where this dialog's requests go (and where in-dialog requests must come from). */
-    internal val peerAddr: InetSocketAddress? get() = peer?.addr
+    private val accountPeerAddr = peer?.takeIf { it.managedAccount }?.addr
+    internal val peerAddr: InetSocketAddress? get() = accountPeerAddr ?: peer?.addr
 
     // Dialog state (RFC 3261 §12)
     private lateinit var localUri: NameAddr
@@ -101,7 +102,7 @@ internal class SipCall(
     override fun ring() = ua.post {
         val tx = inviteServerTx ?: return@post
         if (direction != LegDirection.INBOUND || tx.isFinal || state != LegState.PROCEEDING) return@post
-        tx.respond(ua.buildResponse(tx.request, 180, localTag).also { it.headers.add("Contact", "<${ua.contactUri()}>") })
+        tx.respond(ua.buildResponse(tx.request, 180, localTag).also { it.headers.add("Contact", "<${ua.contactUri(peerAddr)}>") })
         transition(LegState.RINGING)
     }
 
@@ -154,8 +155,9 @@ internal class SipCall(
 
     private fun sendInvite(auth: Pair<String, String>?, caller: Party?) {
         if (caller != null) callerForRetry = caller
-        val req = ua.newRequest("INVITE", remoteTarget, localUri.withTag(localTag), remoteUri, callId, ++localCseq)
-        req.headers.add("Contact", "<${ua.contactUri()}>")
+        val req = ua.newRequest("INVITE", remoteTarget, localUri.withTag(localTag), remoteUri, callId, ++localCseq,
+            destination = peerAddr)
+        req.headers.add("Contact", "<${ua.contactUri(peerAddr)}>")
         ua.addCapabilities(req)
         callerForRetry?.number?.let {
             val d = config.account.domain.ifBlank { ua.selfDomain }
@@ -234,12 +236,13 @@ internal class SipCall(
 
     fun onStray2xx(r: SipResponse) {
         // Retransmitted 2xx: our ACK was lost.
-        if (r.cseq?.seq == inviteReq?.cseq?.seq) ackFor2xx?.let(ua::sendRaw)
+        if (r.cseq?.seq == inviteReq?.cseq?.seq) ackFor2xx?.let { ua.sendRaw(it, peerAddr) }
     }
 
     private fun sendAck2xx(r: SipResponse) {
         val cseq = r.cseq?.seq ?: localCseq
-        val ack = ua.newRequest("ACK", remoteTarget, localUri.withTag(localTag), remoteWithTag(), callId, cseq, routeSet)
+        val ack = ua.newRequest("ACK", remoteTarget, localUri.withTag(localTag), remoteWithTag(), callId, cseq, routeSet,
+            destination = peerAddr)
         ack.headers.remove("User-Agent")
         ackFor2xx = ack
         ua.sendRaw(ack, peerAddr)
@@ -296,7 +299,7 @@ internal class SipCall(
         if (direction != LegDirection.INBOUND || tx.isFinal || state >= LegState.CONNECTED) return
         val codec = sdp.firstSupportedCodec(config.codecs)!!
         val resp = ua.buildResponse(tx.request, 200, localTag)
-        resp.headers.add("Contact", "<${ua.contactUri()}>")
+        resp.headers.add("Contact", "<${ua.contactUri(peerAddr)}>")
         ua.addCapabilities(resp)
         resp.headers.add("Content-Type", "application/sdp")
         resp.body = answerSdp(sdp, codec)
@@ -326,7 +329,7 @@ internal class SipCall(
         if (direction != LegDirection.INBOUND || tx.isFinal || state >= LegState.CONNECTED || earlySent) return
         val codec = sdp.firstSupportedCodec(config.codecs)!!
         val resp = ua.buildResponse(tx.request, 183, localTag)
-        resp.headers.add("Contact", "<${ua.contactUri()}>")
+        resp.headers.add("Contact", "<${ua.contactUri(peerAddr)}>")
         resp.headers.add("Content-Type", "application/sdp")
         resp.body = answerSdp(sdp, codec)
         tx.respond(resp)
@@ -383,7 +386,7 @@ internal class SipCall(
         req.headers["Contact"]?.let(NameAddr::parse)?.let { remoteTarget = it.uri }
         val sdp = if (req.contentType == "application/sdp") Sdp.parse(req.bodyText) else null
         val resp = ua.buildResponse(req, 200)
-        resp.headers.add("Contact", "<${ua.contactUri()}>")
+        resp.headers.add("Contact", "<${ua.contactUri(peerAddr)}>")
         val cur = rtpParams
         if (sdp != null) {
             val codec = sdp.firstSupportedCodec(config.codecs)
@@ -448,7 +451,8 @@ internal class SipCall(
     }
 
     private fun sendBye() {
-        val bye = ua.newRequest("BYE", remoteTarget, localUri.withTag(localTag), remoteWithTag(), callId, ++localCseq, routeSet)
+        val bye = ua.newRequest("BYE", remoteTarget, localUri.withTag(localTag), remoteWithTag(), callId, ++localCseq, routeSet,
+            destination = peerAddr)
         ua.sendClient(bye, peerAddr) { r -> if (r == null || !r.isProvisional) finish() }
     }
 

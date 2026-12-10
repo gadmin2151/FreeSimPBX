@@ -67,7 +67,7 @@ class AdbControlReceiver : BroadcastReceiver() {
             "reg-password" -> rt.setRegistrarPassword(intent.getStringExtra("password") ?: "")
             "alert-test" -> rt.alerts.post(
                 GatewayAlertKind.fromId(intent.getStringExtra("kind")) ?: GatewayAlertKind.OTHER,
-                intent.getStringExtra("text") ?: "Test alert from SimBridge Gateway",
+                intent.getStringExtra("text") ?: "Test alert from Free SIM PBX",
             )
             else -> AppLog.w("adb control: unknown op '$op'")
         }

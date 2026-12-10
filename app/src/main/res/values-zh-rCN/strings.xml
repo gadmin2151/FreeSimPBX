@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">"SimBridge 网关"</string>
+    <string name="app_name">"Free SIM PBX"</string>
     <string name="home_wifi">"家庭 Wi-Fi"</string>
     <string name="phone_hotspot">"本机热点"</string>
     <string name="usb_tether">"USB 网络共享"</string>
@@ -63,9 +63,6 @@
     <string name="pair_phone">"配对手机"</string>
     <string name="new_key">"新建密钥"</string>
     <string name="this_phone_ip">"本机 IP 地址"</string>
-    <string name="use_sip_app">"使用其他 SIP 应用（iPhone、电脑）"</string>
-    <string name="allow_sip_apps">"允许其他 SIP 应用连接"</string>
-    <string name="allow_sip_apps_details">"为 baresip 等应用开放 5062 端口，使用未加密的 SIP/UDP。按需开启。"</string>
     <string name="scan_with_simbridge">"用 SimBridge 扫码"</string>
     <string name="pairing_code">"配对二维码"</string>
     <string name="pairing_steps">"在主手机上打开 SimBridge → 设置 → 与 SIM 卡手机配对。"</string>
@@ -73,20 +70,14 @@
     <string name="done">"完成"</string>
     <string name="pair_link_copied">"已复制配对链接"</string>
     <string name="copy_link">"复制链接"</string>
-    <string name="other_sip_app">"其他 SIP 应用"</string>
-    <string name="linphone_instructions">"在 Linphone（iPhone、Android、Mac、Windows、Linux）中进入「设置 → 助手 → 获取远程配置」，然后扫描此二维码。二维码仅可使用一次，有效期 10 分钟。"</string>
-    <string name="linphone_code">"Linphone 设置二维码"</string>
-    <string name="sip_details">"其他应用（Acrobits、Zoiper 等）：\n服务器 %1$s:%2$d · TLS 传输\n用户名 %3$s · 密码 %4$s\n"</string>
-    <string name="sip_encryption">"媒体加密：必须启用 SRTP（SDES） · 关闭服务器证书验证"</string>
-    <string name="iphone_background">"iPhone 会暂停后台应用。除非应用自带推送服务，否则只有打开应用时才会收到来电提醒。"</string>
     <string name="new_key_confirm">"创建新密钥？"</string>
     <string name="new_key_details">"所有已配对的手机都会断开，须扫描新二维码。已配对的手机丢失时可用此功能。"</string>
     <string name="cancel">"取消"</string>
     <string name="mms_group">"图片短信和群组短信"</string>
     <string name="on">"开启"</string>
     <string name="off">"关闭"</string>
-    <string name="mms_enabled">"SimBridge Gateway 已是本机的默认短信应用，可将彩信和群组短信转发到主手机。"</string>
-    <string name="mms_disabled">"Android 只向默认短信应用交付彩信。请将 SimBridge Gateway 设为本机的默认短信应用。普通短信仍会转发到主手机。"</string>
+    <string name="mms_enabled">"Free SIM PBX 已是本机的默认短信应用，可将彩信和群组短信转发到主手机。"</string>
+    <string name="mms_disabled">"Android 只向默认短信应用交付彩信。请将 Free SIM PBX 设为本机的默认短信应用。普通短信仍会转发到主手机。"</string>
     <string name="make_sms_default">"设为默认短信应用"</string>
     <string name="change_default_apps">"更改默认应用"</string>
     <string name="recent_activity">"最近活动"</string>
@@ -153,7 +144,4 @@
     <string name="runtime_prepare_failed">"无法准备切换电话应用：%1$s。请在系统的「默认应用」中设置。"</string>
     <string name="runtime_change_failed">"切换电话应用失败：%1$s。请在系统的「默认应用」中设置。"</string>
     <string name="runtime_change_while_off">"网关已关闭。请在通话结束后到系统设置中选择电话应用。"</string>
-    <string name="update_channel">应用更新</string>
-    <string name="update_tap_title">点按以更新 SimBridge Gateway</string>
-    <string name="update_tap_text">Android 会询问一次是否允许 SimBridge 安装更新，之后将自动安装。</string>
 </resources>
