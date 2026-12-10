@@ -1,0 +1,100 @@
+import java.util.Properties
+
+plugins {
+    alias(libs.plugins.android.application)
+    alias(libs.plugins.kotlin.compose)
+}
+
+android {
+    namespace = "io.github.simbridge"
+    compileSdk {
+        version = release(37)
+    }
+    defaultConfig {
+        applicationId = "io.github.simbridge"
+        minSdk = 34
+        targetSdk = 36
+        versionCode = 310
+        versionName = "2.10.0"
+    }
+    // Same signing source as the gateway app: a git-ignored signing.properties in the project root.
+    val localSigning = Properties().apply {
+        rootProject.file("signing.properties").takeIf { it.exists() }?.inputStream()?.use { load(it) }
+    }
+    val releaseSigning = if (listOf("storeFile", "storePassword", "keyAlias", "keyPassword").all { localSigning.getProperty(it) != null }) {
+        signingConfigs.create("release") {
+            storeFile = file(localSigning.getProperty("storeFile"))
+            storePassword = localSigning.getProperty("storePassword")
+            keyAlias = localSigning.getProperty("keyAlias")
+            keyPassword = localSigning.getProperty("keyPassword")
+        }
+    } else null
+    buildTypes {
+        release {
+            signingConfig = releaseSigning
+            optimization {
+                enable = true
+            }
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+        }
+    }
+    lint {
+        checkReleaseBuilds = false
+    }
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+    buildFeatures {
+        compose = true
+        buildConfig = true
+    }
+    // full: Google's code scanner for pairing, update check on. foss: no Google code (F-Droid);
+    // pair with the camera app (it opens the simbridge://pair link) or paste the link.
+    flavorDimensions += "store"
+    productFlavors {
+        create("full") {
+            dimension = "store"
+            buildConfigField("boolean", "UPDATE_CHECK_DEFAULT", "true")
+            // ML Kit translation ships a ~16 MB native lib per ABI; Android 14+ phones are arm64.
+            ndk { abiFilters += "arm64-v8a" }
+        }
+        create("foss") {
+            dimension = "store"
+            buildConfigField("boolean", "UPDATE_CHECK_DEFAULT", "false")
+            // The voice filter's ONNX runtime ships a native lib per ABI: keep only phones and tablets.
+            ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
+        }
+    }
+    // JVM unit tests for the translation logic; android.util.Log calls return defaults there.
+    testOptions { unitTests.isReturnDefaultValues = true }
+    packaging {
+        resources.excludes += "META-INF/*.kotlin_module"
+        // Store native libraries compressed: the APK downloads about half as big (ONNX Runtime and
+        // ML Kit libraries shrink ~60%); Android unpacks them once at install.
+        jniLibs.useLegacyPackaging = true
+    }
+}
+
+dependencies {
+    implementation(project(":voice-api"))
+    implementation(project(":sip"))
+    implementation(libs.androidx.core.ktx)
+    implementation(libs.androidx.activity.compose)
+    implementation(platform(libs.androidx.compose.bom))
+    implementation(libs.androidx.compose.ui)
+    implementation(libs.androidx.compose.material3)
+    implementation("androidx.compose.material:material-icons-extended:1.7.8")
+    implementation(libs.kotlinx.coroutines.android)
+    testImplementation(libs.junit)
+    // Voice filter: runs the Silero speech detector (MIT) on the phone.
+    implementation("com.microsoft.onnxruntime:onnxruntime-android:1.20.0")
+    // WebSocket for Gemini Live Translate.
+    implementation("com.squareup.okhttp3:okhttp:4.12.0")
+    // QR scanning for pairing via Google Play services (no camera permission needed).
+    "fullImplementation"("com.google.android.gms:play-services-code-scanner:16.1.0")
+    // On-device Turkish/English translation for call captions (offline fallback).
+    "fullImplementation"("com.google.mlkit:translate:17.0.3")
+    "fullImplementation"("com.google.mlkit:smart-reply:17.0.4")
+}
+
