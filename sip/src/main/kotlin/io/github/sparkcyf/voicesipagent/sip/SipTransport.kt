@@ -276,11 +276,12 @@ internal class TlsServerTransport(
     }
     private val conns = ConcurrentHashMap<InetSocketAddress, SipConnection>()
     private val acceptLock = Any()
+    private val acceptThread = Thread(::acceptLoop, "sip-tls-accept").apply { isDaemon = true }
     @Volatile private var closed = false
 
     val localPort: Int get() = server.localPort
 
-    fun start() = Thread(::acceptLoop, "sip-tls-accept").apply { isDaemon = true }.start()
+    fun start() = acceptThread.start()
 
     private fun acceptLoop() {
         while (!closed) {
@@ -341,6 +342,14 @@ internal class TlsServerTransport(
             conns.values.toList()
         }
         connections.forEach { it.close() }
+        // On some JVMs the listening port stays reserved while the native accept call unwinds.
+        if (acceptThread !== Thread.currentThread()) {
+            try {
+                acceptThread.join()
+            } catch (_: InterruptedException) {
+                Thread.currentThread().interrupt()
+            }
+        }
     }
 
     companion object { const val MAX_CONNECTIONS = 8; const val PREAUTH_MS = 30_000L }

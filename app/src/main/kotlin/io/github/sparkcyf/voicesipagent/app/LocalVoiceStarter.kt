@@ -13,12 +13,15 @@ import java.net.Socket
 import java.security.KeyPairGenerator
 import java.security.KeyStore
 import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import javax.security.auth.x500.X500Principal
 
@@ -81,10 +84,7 @@ internal object LocalVoiceStarter {
         val nonce = LocalVoiceServiceRegistry.prepareStart()
         check(launchNonce.matches(nonce))
         try {
-            val completed = withTimeoutOrNull(START_TIMEOUT_MS) {
-                runInterruptible(Dispatchers.IO) { launch(context, port, apk, nonce) }
-                LocalVoiceServiceRegistry.service.first { it != null }
-            }
+            val completed = withTimeoutOrNull(START_TIMEOUT_MS) { launch(context, port, apk, nonce) }
             if (completed == null) {
                 AppLog.w("Call service startup timed out")
                 throw IOException("Voice access did not report ready in time")
@@ -94,37 +94,38 @@ internal object LocalVoiceStarter {
         }
     }
 
-    private fun launch(context: Context, port: Int, apk: String, nonce: String) {
+    private suspend fun launch(context: Context, port: Int, apk: String, nonce: String) {
         var stage = "connection"
+        var connection: AdbConnection? = null
         try {
-            val identity = identity()
-            val connection = AdbConnection.Builder(LOOPBACK, port)
-                .setApi(Build.VERSION.SDK_INT)
-                .setDeviceName(ADB_NAME)
-                .setPrivateKey(identity.privateKey)
-                .setCertificate(identity.certificate)
-                .build()
-            connection.use { adb ->
+            runInterruptible(Dispatchers.IO) {
+                val identity = identity()
+                val adb = AdbConnection.Builder(LOOPBACK, port)
+                    .setApi(Build.VERSION.SDK_INT)
+                    .setDeviceName(ADB_NAME)
+                    .setPrivateKey(identity.privateKey)
+                    .setCertificate(identity.certificate)
+                    .build()
+                connection = adb
                 if (!adb.connect(6, TimeUnit.SECONDS, true)) throw IOException("Wireless debugging connection timed out")
                 stage = "helper launch"
-                val marker = "free-sim-pbx-voice-started"
                 val command = "CLASSPATH='$apk' nohup /system/bin/app_process /system/bin " +
                     "--nice-name=free-sim-pbx-voice $HELPER $APPLICATION_ID $nonce " +
-                    ">/dev/null 2>&1 </dev/null & printf '$marker'"
-                adb.open("shell:$command").use { stream ->
-                    stage = "helper acknowledgement"
-                    val acknowledgement = stream.openInputStream().readNBytes(marker.length)
-                    if (!acknowledgement.contentEquals(marker.toByteArray(Charsets.US_ASCII))) {
-                        throw IOException("Wireless debugging could not start voice access")
-                    }
-                }
+                    ">/dev/null 2>&1 </dev/null & wait"
+                adb.open("shell:$command")
             }
+            // The nonce-protected Binder handoff is the helper's startup confirmation.
+            LocalVoiceServiceRegistry.service.first { it != null }
+        } catch (error: CancellationException) {
+            throw error
         } catch (error: Exception) {
             AppLog.w("Call service startup failed at $stage (${error.javaClass.simpleName})")
             if (error is AdbPairingRequiredException || error is AdbAuthenticationFailedException) {
                 preferences(context).edit().remove("paired").apply()
             }
             throw error
+        } finally {
+            withContext(NonCancellable + Dispatchers.IO) { runCatching { connection?.close() } }
         }
     }
 
