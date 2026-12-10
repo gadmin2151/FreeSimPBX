@@ -1,11 +1,13 @@
 package io.github.sparkcyf.voicesipagent.app
 
+import android.Manifest
 import android.app.KeyguardManager
 import android.app.role.RoleManager
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.provider.Settings
 import android.os.Build
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.result.contract.ActivityResultContracts
 import io.github.sparkcyf.voicesipagent.privileged.CallAccess
@@ -24,8 +26,32 @@ abstract class DialerRoleActivity : ComponentActivity() {
         })
         GatewayRuntime.get(this).refreshCallAccess()
     }
+    private val voicePermissions = listOf(Manifest.permission.CALL_PHONE, Manifest.permission.READ_PHONE_STATE)
+    private val permissionRequest = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+        if (voicePermissions.all(::hasPermission)) {
+            enableGateway()
+        } else {
+            val detail = getString(R.string.voice_permissions_required)
+            message(detail)
+            Toast.makeText(this, detail, Toast.LENGTH_LONG).show()
+        }
+    }
 
     protected fun setTakeoverFromUi(on: Boolean) = afterUnlock {
+        if (!on) {
+            GatewayRuntime.get(this).setTakeover(false)
+        } else {
+            val missing = (voicePermissions + Manifest.permission.POST_NOTIFICATIONS)
+                .filterNot(::hasPermission)
+            if (missing.isEmpty()) enableGateway()
+            else permissionRequest.launch(missing.toTypedArray())
+        }
+    }
+
+    private fun hasPermission(permission: String) =
+        checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED
+
+    private fun enableGateway() {
         val rt = GatewayRuntime.get(this)
         val role = getSystemService(RoleManager::class.java)
         val held = role.isRoleHeld(RoleManager.ROLE_DIALER)
@@ -33,9 +59,9 @@ abstract class DialerRoleActivity : ComponentActivity() {
         val helperAvailable = rt.shizuku.service != null || runCatching {
             Shizuku.pingBinder() && Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED
         }.getOrDefault(false)
-        val needsSystemRequest = on && !held && !helperAvailable &&
+        val needsSystemRequest = !held && !helperAvailable &&
             CallAccess.effective(rt.settings.callAccess, Build.VERSION.SDK_INT, held) == CallAccess.DIALER
-        rt.setTakeover(on)
+        rt.setTakeover(true)
         if (needsSystemRequest) requestDialer()
     }
 

@@ -6,7 +6,6 @@ import android.net.LinkProperties
 import android.net.Network
 import android.os.Bundle
 import android.os.Build
-import android.os.SystemClock
 import android.telecom.TelecomManager
 import android.content.ComponentName
 import android.content.pm.PackageManager
@@ -29,8 +28,6 @@ import io.github.sparkcyf.voicesipagent.sip.SipUserAgent
 import io.github.sparkcyf.voicesipagent.sip.TlsSettings
 import io.github.sparkcyf.voicesipagent.sip.LanSourceFilter
 import io.github.sparkcyf.voicesipagent.sip.SrtpMode
-import io.github.sparkcyf.voicesipagent.sip.TextMeta
-import io.github.sparkcyf.voicesipagent.sip.GatewayAlertKind
 import io.github.sparkcyf.voicesipagent.sip.media.AudioCodec
 import io.github.sparkcyf.voicesipagent.telephony.CellularEndpoint
 import io.github.sparkcyf.voicesipagent.telephony.CallSnapshot
@@ -96,9 +93,7 @@ class GatewayRuntime private constructor(context: Context) {
     private val app = context.applicationContext
     private val worker = newWorker()
     @Volatile private var boostedSession: Any? = null
-    /** Runs [block] on the gateway worker thread (control, SIP, privileged calls). */
-    fun worker(block: () -> Unit) = worker.execute(block)
-    val settingsStore = SettingsStore(app)
+    private val settingsStore = SettingsStore(app)
     private val _settings = MutableStateFlow(settingsStore.load())
     val settingsFlow: StateFlow<GatewaySettings> = _settings
     val settings: GatewaySettings get() = _settings.value
@@ -143,17 +138,7 @@ class GatewayRuntime private constructor(context: Context) {
     )
     /** Built-in SIP user agent. */
     private var sip: CallEndpoint? = null
-    internal val sipAgent: SipUserAgent? get() = sip as? SipUserAgent
-    val control by lazy { GatewayControl(app, this) }
-
-    // ---- companion features: status alerts, power profile, battery
-    val alerts = GatewayAlerts { kind, text ->
-        (sip as? SipUserAgent)?.sendMessage("gateway", text, app.getString(R.string.app_name),
-            TextMeta(gatewayAlert = kind)) == true
-    }
-    private val powerPrefs = app.getSharedPreferences("companion_power", Context.MODE_PRIVATE)
-    private val _companionPower = MutableStateFlow(powerPrefs.getBoolean("on", false))
-    val companionPower: StateFlow<Boolean> = _companionPower
+    private val sipAgent: SipUserAgent? get() = sip as? SipUserAgent
     private val _battery = MutableStateFlow(BatteryInfo.read(app))
     val battery: StateFlow<BatteryInfo.State?> = _battery
     private var bridge: CallBridge? = null
@@ -207,7 +192,6 @@ class GatewayRuntime private constructor(context: Context) {
         if (started) return@execute
         started = true
         watchBattery()
-        control.start()
         cellular.onCallsChanged = { snapshot ->
             _health.update { it.copy(calls = snapshot, inCallServiceBound = CellularEndpoint.isInCallServiceBound) }
             worker.execute {
@@ -216,7 +200,6 @@ class GatewayRuntime private constructor(context: Context) {
             }
         }
         AppLog.i("runtime starting ($settings)")
-        cellular.contactResolver = { n -> ContactNames.lookup(app, n) }
         cellular.simResolver = object : io.github.sparkcyf.voicesipagent.telephony.CellularEndpoint.SimResolver {
             @android.annotation.SuppressLint("MissingPermission")
             override fun slotOf(handle: android.telecom.PhoneAccountHandle?): Int? {
@@ -232,20 +215,14 @@ class GatewayRuntime private constructor(context: Context) {
                     .getOrDefault(emptyList()).firstOrNull { h -> runCatching { tm.getSubscriptionId(h) }.getOrNull() == sub }
             }
         }
-        if (SystemClock.elapsedRealtime() < 15 * 60_000L) {
-            alerts.post(GatewayAlertKind.RESTART, "🔄 The SIM phone restarted and Free SIM PBX is running again.")
-        }
         shizuku.addListener { state, svc ->
             val detail = shizuku.detail
             worker.execute {
                 if (shizuku.state != state || shizuku.service !== svc) return@execute
                 _health.update { it.copy(shizuku = state, shizukuDetail = detail) }
-                alerts.shizuku(state == ShizukuConnector.State.CONNECTED, SystemClock.elapsedRealtime())
                 if (state == ShizukuConnector.State.CONNECTED && svc != null) {
                     if (pendingDialerChange?.acquire == true) attemptDialerChange()
                     runSetup()
-                    // Usage access (data used) and location (find my phone).
-                    worker.execute { runCatching { svc.remoteAction("grant-extras", "") } }
                 } else {
                     updatePrivileged(null, detail)
                 }
@@ -356,9 +333,6 @@ class GatewayRuntime private constructor(context: Context) {
 
     private fun periodicCheck() {
         if (healthCheck == null) return
-        _battery.value = BatteryInfo.read(app)
-        alerts.battery(_battery.value)
-        alerts.shizuku(shizuku.state == ShizukuConnector.State.CONNECTED, SystemClock.elapsedRealtime())
         refreshRoleState()
         val svc = shizuku.service ?: return updateReadiness()
         try {
@@ -573,7 +547,6 @@ class GatewayRuntime private constructor(context: Context) {
     private fun sipStatus(endpoint: CallEndpoint, status: EndpointStatus) = worker.execute {
         if (sip !== endpoint) return@execute
         _health.update { it.copy(sip = status) }
-        if (status.ready) { alerts.flush(); control.flush() }
         updateReadiness()
     }
 
@@ -634,8 +607,6 @@ class GatewayRuntime private constructor(context: Context) {
                 sipLog,
             ).also { ua ->
                 ua.addStatusListener { ep, st -> sipStatus(ep, st) }
-                ua.outgoingMessageHandler = { to, text, meta -> sendSmsFromPhone(to, text, meta) }
-                ua.controlHandler = { json, from -> worker.execute { control.handle(json, from) } }
                 ua.start()
             }
             if (s.serverMode) (ep as SipUserAgent).let { ua ->
@@ -715,19 +686,9 @@ class GatewayRuntime private constructor(context: Context) {
         // to be non-empty; "phone" is a readable placeholder when no DID/username is configured.
         val inboundTarget = s.inboundTarget.ifBlank { s.username.ifBlank { if (s.serverMode) "phone" else "" } }
         val b = CallBridge(
-            // Some calls are answered and screened first (control.screenMode).
-            sideA = io.github.sparkcyf.voicesipagent.gateway.ScreeningEndpoint(cellular,
-                shouldScreen = { leg -> control.shouldScreen(leg.remote.number) },
-                prompt = { f -> control.prompts.get(control.screenPrompt, f) },
-                onScreened = { leg, audio, f -> control.screened(leg.remote, audio, f.sampleRate) },
-                log = { AppLog.i("bridge: $it") }),
+            sideA = cellular,
             sideB = sideB,
-            routeAtoB = { leg ->
-                if (control.isBlocked(leg.remote.number)) {
-                    control.callEvent("blocked", leg.remote.number, leg.remote.sim)
-                    null
-                } else inboundTarget
-            },
+            routeAtoB = { inboundTarget },
             routeBtoA = { leg -> leg.target?.takeIf { it != s.username } },
             config = GatewayConfig(
                 cellularInboundTarget = inboundTarget,
@@ -738,7 +699,6 @@ class GatewayRuntime private constructor(context: Context) {
             log = { AppLog.i("bridge: $it") },
         )
         b.addListener { session ->
-            noteMissed(session)
             // The SIM phone's Wi-Fi radio stays awake while a call is bridged (no power-save bursts).
             if (session.connectedAtMs != null && session.endedAtMs == null && boostedSession != session) {
                 boostedSession = session; WifiBoost.acquire(app)
@@ -756,50 +716,6 @@ class GatewayRuntime private constructor(context: Context) {
         bridge = b
         b.start()
         AppLog.i("bridge ready: cellular <-> ${sideB.name}")
-    }
-
-    /** Sessions whose call reached the main phone (it rang there); the rest are reported as missed. */
-    private val reachedPhone = java.util.Collections.synchronizedSet(HashSet<Int>())
-
-    private val noAnswer = java.util.concurrent.ConcurrentHashMap<Int, Runnable>()
-    private val mainHandler = android.os.Handler(android.os.Looper.getMainLooper())
-
-    private fun noteMissed(s: BridgeSession) {
-        if (s.origin != cellular.name) return
-        val st = s.outbound?.state
-        // "Voicemail": an unanswered call is rejected after N seconds, so the carrier's
-        // forwarding (busy / no answer) takes it to voicemail.
-        val sec = control.noAnswerSec.takeIf { it > 0 } ?: if (control.voicemailOn) 25 else 0
-        if (sec > 0 && st == LegState.RINGING && s.connectedAtMs == null && s.endedAtMs == null && !noAnswer.containsKey(s.id)) {
-            val r = Runnable {
-                if (s.connectedAtMs == null && s.endedAtMs == null) {
-                    val b = bridge
-                    if (control.voicemailOn && b != null) {
-                        // SimBridge's own voicemail: answer, record, send the message to the main phone.
-                        AppLog.i("no answer after ${sec}s: taking a message")
-                        b.takeOver(s) { leg ->
-                            io.github.sparkcyf.voicesipagent.gateway.Voicemail.record(leg,
-                                greeting = { f -> control.prompts.get(control.greeting, f) ?: ShortArray(0) },
-                                maxMs = 120_000,
-                                onMessage = { party, audio, f, at -> control.voicemailMessage(party, audio, f.sampleRate, at) },
-                                log = { AppLog.i("bridge: $it") })
-                        }
-                    } else {
-                        AppLog.i("no answer after ${sec}s: handing the call to the carrier (voicemail)")
-                        s.inbound.hangup(io.github.sparkcyf.voicesipagent.voice.HangupCause.BUSY)
-                    }
-                }
-            }
-            noAnswer[s.id] = r
-            mainHandler.postDelayed(r, sec * 1000L)
-        }
-        if (s.endedAtMs != null || s.connectedAtMs != null) noAnswer.remove(s.id)?.let { mainHandler.removeCallbacks(it) }
-        if (st == LegState.RINGING || st == LegState.CONNECTED || s.connectedAtMs != null) reachedPhone += s.id
-        if (s.endedAtMs == null) return
-        val reached = reachedPhone.remove(s.id)
-        // Rejected by a block rule: no outbound leg and already reported.
-        if (s.outbound == null) return
-        if (!reached && s.connectedAtMs == null) control.callEvent("missed", s.inbound.remote.number, s.inbound.remote.sim)
     }
 
     private fun describe(s: BridgeSession): String? {
@@ -914,7 +830,7 @@ class GatewayRuntime private constructor(context: Context) {
      */
     fun testCall(from: String) = worker.execute {
         val s = sipAgent ?: run { AppLog.w("test call: SIP not running"); return@execute }
-        val leg = s.dial("phone", io.github.sparkcyf.voicesipagent.voice.Party(from, "SimBridge test call"))
+        val leg = s.dial("phone", io.github.sparkcyf.voicesipagent.voice.Party(from, "Free SIM PBX test call"))
         AppLog.i("test call ringing the main phones")
         leg.addListener(object : io.github.sparkcyf.voicesipagent.voice.CallLeg.Listener {
             override fun onMediaChanged(leg: io.github.sparkcyf.voicesipagent.voice.CallLeg, media: io.github.sparkcyf.voicesipagent.voice.MediaPort?) {
@@ -985,110 +901,12 @@ class GatewayRuntime private constructor(context: Context) {
         }
     }
 
-    /** Forward an incoming cellular SMS to the registered phone (server mode) as a SIP MESSAGE. */
-    /** A notification from an app chosen on the main phone; arrives there as a text from "app". */
-    fun forwardAppNotification(app: String, text: String) = worker.execute {
-        val id = "a" + java.util.UUID.randomUUID().toString().replace("-", "").take(20)
-        val s = sip
-        val sent = s is SipUserAgent && s.sendMessage("app", text, app, TextMeta(ref = id)) { ok -> if (!ok) control.keepApp(app, text, id) }
-        if (!sent) control.keepApp(app, text, id)
-    }
-
-    fun forwardSms(from: String?, text: String, subId: Int? = null) = worker.execute {
-        val s = sip
-        val sim = if (subId != null && Sims.dual(app)) Sims.slotForSubId(app, subId) else null
-        // One id per received text, kept on every resend: the main phone drops copies it already has
-        // (a reply lost on the Wi-Fi made the old gateway resend texts that had arrived).
-        val id = "g" + java.util.UUID.randomUUID().toString().replace("-", "").take(20)
-        // Kept and resent on the next registration unless a phone confirms it.
-        val sent = s is SipUserAgent && s.sendMessage(from, text, ContactNames.lookup(app, from), TextMeta(ref = id, sim = sim)) { ok ->
-            if (!ok) { AppLog.w("SMS not confirmed by any phone: kept for later"); control.keepSms(from, text, sim, id) }
-        }
-        if (sent) AppLog.i("SMS forwarded to the registered phone")
-        else { AppLog.w("SMS kept: no phone registered"); control.keepSms(from, text, sim, id) }
-    }
-
-    /**
-     * Feeds the time-left estimate, and sends a second low-battery alert at 10 % (the first, at
-     * 20 %, comes from [GatewayAlerts]). Reset when the charger is connected.
-     */
     private fun watchBattery() {
-        val prefs = app.getSharedPreferences("control", Context.MODE_PRIVATE)
         app.registerReceiver(object : android.content.BroadcastReceiver() {
-            override fun onReceive(c: Context, i: android.content.Intent) {
-                val level = i.getIntExtra(android.os.BatteryManager.EXTRA_LEVEL, -1)
-                val scale = i.getIntExtra(android.os.BatteryManager.EXTRA_SCALE, 100).coerceAtLeast(1)
-                if (level < 0) return
-                val pct = level * 100 / scale
-                val plugged = i.getIntExtra(android.os.BatteryManager.EXTRA_PLUGGED, 0) != 0
-                BatteryEstimate.note(android.os.SystemClock.elapsedRealtime(), pct, plugged)
-                BatteryMeter.sample(c, plugged)
-                val warned = prefs.getInt("battery_warned", 100)
-                when {
-                    plugged -> if (warned != 100) prefs.edit().putInt("battery_warned", 100).apply()
-                    pct <= 10 && warned > 10 -> { prefs.edit().putInt("battery_warned", 10).apply(); alerts.post(GatewayAlertKind.LOW_BATTERY, "🪫 The SIM phone battery is at $pct %. Plug it in soon, or calls and texts stop.") }
-                }
+            override fun onReceive(context: Context, intent: android.content.Intent) {
+                _battery.value = BatteryInfo.read(context)
             }
         }, android.content.IntentFilter(android.content.Intent.ACTION_BATTERY_CHANGED))
-    }
-
-    /** Main phone -> cellular SMS through this phone's SIM. Failures come back to the main phone as an alert. */
-    private fun sendSmsFromPhone(to: String, text: String, meta: TextMeta): Boolean {
-        if (!_health.value.takeover) return false
-        val subId = meta.sim?.let { Sims.subIdForSlot(app, it) }
-        val ref = meta.ref
-        return SmsSender.send(app, to, text, subId,
-            onDelivered = ref?.let { r -> { ok: Boolean -> control.smsStatus(r, if (ok) "delivered" else "failed", if (ok) null else "not delivered") } },
-        ) { ok, detail ->
-            AppLog.i("SMS to ${io.github.sparkcyf.voicesipagent.voice.redactNumber(to)}: $detail")
-            when {
-                ref != null -> control.smsStatus(ref, if (ok) "sent" else "failed", if (ok) null else detail)
-                !ok -> alerts.post(GatewayAlertKind.OTHER, "❌ Your SMS to $to was not sent ($detail).")
-            }
-        }
-    }
-
-    /** Companion power profile: reversible battery saver for a phone that only relays. */
-    fun setCompanionPower(on: Boolean) = worker.execute {
-        val svc = shizuku.service ?: run { AppLog.w("power mode needs Shizuku"); return@execute }
-        if (on == _companionPower.value) return@execute
-        val saved = powerPrefs.getString("state", "").orEmpty()
-        val r = runCatching { svc.setCompanionPowerMode(on, app.packageName, saved) }
-            .onFailure { AppLog.w("power mode failed", it) }.getOrNull() ?: return@execute
-        powerPrefs.edit().putBoolean("on", on).putString("state", if (on) r else "").apply()
-        _companionPower.value = on
-        AppLog.i("companion power mode ${if (on) "ON" else "OFF"}")
-        applyQuiet(on)
-    }
-
-    /** Quiet options (QuietFlags) applied together with the companion power saver. */
-    private val _quietFlags = MutableStateFlow(powerPrefs.getInt("quiet_flags", 0))
-    val quietFlags: StateFlow<Int> = _quietFlags
-
-    fun setQuietFlags(flags: Int) = worker.execute {
-        if (flags == _quietFlags.value) return@execute
-        _quietFlags.value = flags
-        powerPrefs.edit().putInt("quiet_flags", flags).apply()
-        if (_companionPower.value) { applyQuiet(false); applyQuiet(true) }
-    }
-
-    /** Runs on the worker thread. Turning on with no flags just restores any earlier quiet state. */
-    private fun applyQuiet(on: Boolean) {
-        val svc = shizuku.service ?: return
-        val saved = powerPrefs.getString("quiet_state", "").orEmpty()
-        if (!on || _quietFlags.value == 0) {
-            if (saved.isNotEmpty()) {
-                runCatching { svc.setQuietMode(false, 0, saved) }.onFailure { AppLog.w("quiet restore failed", it) }
-                powerPrefs.edit().putString("quiet_state", "").apply()
-                AppLog.i("quiet mode OFF")
-            }
-            return
-        }
-        if (saved.isNotEmpty()) return  // already applied
-        val r = runCatching { svc.setQuietMode(true, _quietFlags.value, "") }
-            .onFailure { AppLog.w("quiet mode failed", it) }.getOrNull() ?: return
-        powerPrefs.edit().putString("quiet_state", r).apply()
-        AppLog.i("quiet mode ON (flags=${_quietFlags.value})")
     }
 
     fun setRegistrarPassword(pw: String) = applySettings(settings.copy(registrarPassword = pw))

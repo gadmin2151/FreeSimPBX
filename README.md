@@ -10,11 +10,13 @@ Free SIM PBX turns a voice-capable SIM in an Android phone into a SIP line. Use 
 Phone network  ↔  SIM in Android phone  ↔  Free SIM PBX  ↔  SIP clients or FreePBX
 ```
 
-Version **0.2.0** targets **Google Pixel 8**. The gateway requires Android 13 or newer, a SIM with voice service, and [Shizuku](https://shizuku.rikka.app/guide/setup/#start-via-wireless-debugging) started through wireless debugging. Shizuku supplies the privileged access used by the cellular audio bridge. Physical Pixel 8 validation is pending. Run the [device acceptance checks](PIXEL8.md#проверка-на-pixel-8) on the target Android build and SIM before using the gateway as a support line.
+Version **0.2.1** targets **Google Pixel 8**. The gateway requires Android 13 or newer, a SIM with voice service, and [Shizuku](https://shizuku.rikka.app/guide/setup/#start-via-wireless-debugging) started through wireless debugging. Shizuku supplies the privileged access used by the cellular audio bridge. Physical Pixel 8 validation is pending. Run the [device acceptance checks](PIXEL8.md#проверка-на-pixel-8) on the target Android build and SIM before using the gateway as a support line.
+
+The Android gateway now handles voice calls only. Enabling the gateway opens Android's permission dialog for telephone access and its own on-device notifications. The release removes the upstream SMS/MMS, contact, notification forwarding and remote device control features.
 
 ## Set up a line
 
-1. On the SIM phone, install Free SIM PBX and start Shizuku. Under **Overview**, enable the gateway and grant Shizuku access when prompted. Accept the default phone role if the app requests it.
+1. On the SIM phone, install Free SIM PBX and start Shizuku. Under **Overview**, enable the gateway and grant phone access through Android's prompt. Grant Shizuku access when prompted and accept the default phone role if the app requests it.
 2. Under **Extensions**, enable SIP over UDP and add an extension. Open its card to find the phone address, SIP port, username, and generated password. The default SIP port is `5062`.
 3. Register a client on the same local network with those settings. Select UDP and enable G.711 (`PCMA` or `PCMU`). Create a separate account if FreePBX will register as the SIP client.
 4. Use **Routes** to review how mobile calls reach SIP clients and which prefixes those clients may dial. A single mobile line carries one active conversation at a time.

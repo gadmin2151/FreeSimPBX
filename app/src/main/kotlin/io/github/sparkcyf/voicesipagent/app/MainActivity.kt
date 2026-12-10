@@ -258,7 +258,7 @@ private fun FaqSection() {
     var open by remember { mutableStateOf(false) }
     Section(t("Справка и частые вопросы", "Help & FAQ", "帮助与常见问题")) {
         OutlinedButton(onClick = { open = !open }) {
-            Text(if (open) t("Скрыть", "Hide", "收起") else t("Показать справку / рекомендации клиентов", "Show help / recommended clients", "查看帮助和推荐客户端"))
+            Text(if (open) t("Скрыть", "Hide", "收起") else t("Показать справку по звонкам", "Show calling help", "查看通话帮助"))
         }
         if (open) {
             val lang = currentUiLang

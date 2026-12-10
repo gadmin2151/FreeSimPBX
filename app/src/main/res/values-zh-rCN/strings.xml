@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">"Free SIM PBX"</string>
+    <string name="voice_permissions_required">"请在应用设置中允许电话权限，以启用 SIM 网关。"</string>
     <string name="home_wifi">"家庭 Wi-Fi"</string>
     <string name="phone_hotspot">"本机热点"</string>
     <string name="usb_tether">"USB 网络共享"</string>
@@ -21,36 +22,16 @@
     <string name="battery_unplugged">" · 使用电池"</string>
     <string name="unknown">"未知"</string>
     <string name="controls">"控制"</string>
-    <string name="forward_calls">"转接来电和短信"</string>
     <string name="turning_off">"通话结束后关闭"</string>
     <string name="turning_on">"通话结束后开启"</string>
-    <string name="calls_to_main">"来电和短信会转接到主手机"</string>
-    <string name="calls_stay_here">"已关闭 · 来电在本机正常响铃"</string>
-    <string name="companion_saver">"搭档手机省电模式"</string>
-    <string name="companion_saver_on">"已开启 · 仅保留通话、短信和热点"</string>
-    <string name="companion_saver_off">"限制其他应用、定位、蓝牙和网络扫描"</string>
-    <string name="no_sounds">"关闭声音"</string>
-    <string name="no_sounds_details">"关闭来电铃声、通知音、触控音和充电提示音"</string>
-    <string name="no_vibration">"关闭振动"</string>
-    <string name="no_vibration_details">"关闭来电、通知、键盘和触控反馈振动"</string>
-    <string name="screen_off">"保持熄屏"</string>
-    <string name="screen_off_details">"关闭息屏显示、抬手或点按唤醒，以及通知亮屏"</string>
-    <string name="oled_saver">"OLED 省电"</string>
-    <string name="oled_saver_details">"深色主题和 60 Hz 刷新率"</string>
-    <string name="silent_in_call">"通话时保持本机静音"</string>
-    <string name="silent_in_call_details">"仅在主手机上播放通话声音"</string>
+    <string name="silent_in_call">"转接通话时将本机静音"</string>
+    <string name="silent_in_call_details">"通过已连接的 SIP 客户端听到通话声音。"</string>
     <string name="advanced_settings">"高级设置与诊断"</string>
-    <string name="forwarding_off">"转接已关闭"</string>
-    <string name="calls_stay">"来电和短信由本机接收"</string>
-    <string name="forwarding_to_main">"正在转接到主手机"</string>
-    <string name="forwarding_to_main_details">"已转接通话、短信和拨号按键音"</string>
-    <string name="main_not_connected">"主手机未连接"</string>
-    <string name="open_simbridge">"请在主手机上打开 SimBridge 并检查 Wi-Fi"</string>
+    <string name="calls_stay">"呼叫在本机响铃"</string>
     <string name="shizuku_not_running">"Shizuku 未运行"</string>
     <string name="shizuku_needed">"启动 Shizuku 后才能转接来电"</string>
     <string name="setting_up">"正在设置"</string>
     <string name="call_in_progress">"● 通话中"</string>
-    <string name="saver_enabled">" · 省电模式已开启"</string>
     <string name="connect_to">"主手机连接到"</string>
     <string name="no_network">"无网络"</string>
     <string name="no_network_details">"将本机连接到 Wi-Fi，或开启本机热点"</string>
@@ -73,13 +54,6 @@
     <string name="new_key_confirm">"创建新密钥？"</string>
     <string name="new_key_details">"所有已配对的手机都会断开，须扫描新二维码。已配对的手机丢失时可用此功能。"</string>
     <string name="cancel">"取消"</string>
-    <string name="mms_group">"图片短信和群组短信"</string>
-    <string name="on">"开启"</string>
-    <string name="off">"关闭"</string>
-    <string name="mms_enabled">"Free SIM PBX 已是本机的默认短信应用，可将彩信和群组短信转发到主手机。"</string>
-    <string name="mms_disabled">"Android 只向默认短信应用交付彩信。请将 Free SIM PBX 设为本机的默认短信应用。普通短信仍会转发到主手机。"</string>
-    <string name="make_sms_default">"设为默认短信应用"</string>
-    <string name="change_default_apps">"更改默认应用"</string>
     <string name="recent_activity">"最近活动"</string>
     <string name="no_activity">"暂无活动"</string>
     <string name="hide_log">"点按收起"</string>
@@ -118,7 +92,6 @@
     <string name="notification_pcm_call">"直接通话 PCM"</string>
     <string name="notification_pcm_telephony">"直接蜂窝通话 PCM"</string>
     <string name="notification_pcm_active">"ADB 音频测试已启动，可用 direct-stop 停止"</string>
-    <string name="notification_write_on_main">"请在主手机上的 SimBridge 中编写短信"</string>
     <string name="role_default_now">"本应用已设为默认电话应用。"</string>
     <string name="role_not_selected">"Android 未将本应用设为默认电话应用。请在系统的「默认应用」中设置。"</string>
     <string name="role_cancelled">"已取消或拒绝选择默认电话应用。"</string>
@@ -144,4 +117,6 @@
     <string name="runtime_prepare_failed">"无法准备切换电话应用：%1$s。请在系统的「默认应用」中设置。"</string>
     <string name="runtime_change_failed">"切换电话应用失败：%1$s。请在系统的「默认应用」中设置。"</string>
     <string name="runtime_change_while_off">"网关已关闭。请在通话结束后到系统设置中选择电话应用。"</string>
+    <string name="pbx_relay_toggle">"转接 SIM 通话"</string>
+    <string name="pbx_local_audio">"网关音频"</string>
 </resources>

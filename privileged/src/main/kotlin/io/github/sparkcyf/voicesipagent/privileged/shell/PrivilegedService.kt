@@ -109,7 +109,9 @@ class PrivilegedService(context: Context) : IPrivilegedService.Stub() {
             log.append(name).append('=').append(if (r.exit == 0) "ok" else "fail(${r.exit}: ${r.out.trim().take(120)})").append('\n')
         }
         val companion = Build.VERSION.SDK_INT >= 31 && callAccess != CallAccess.DIALER
-        if (companion && !appOpAllowed(packageName)) step("appops", "appops", "set", packageName, "MANAGE_ONGOING_CALLS", "allow")
+        if (companion && takeover && !appOpAllowed(packageName)) {
+            step("appops", "appops", "set", packageName, "MANAGE_ONGOING_CALLS", "allow")
+        }
         // The override is lost on every reboot and Telecom restart, so it is re-checked each time. Telecom
         // keeps it as a plain list: adding appends a duplicate and removing drops one entry.
         val entries = if (Build.VERSION.SDK_INT >= 31) companionOverrideCount(packageName) else 0
@@ -118,23 +120,8 @@ class PrivilegedService(context: Context) : IPrivilegedService.Stub() {
         } else if (!takeover || !companion) {
             repeat(entries) { step("companion-remove", "cmd", "telecom", "add-or-remove-call-companion-app", packageName, "0") }
         }
-        if (!dozeAllowlisted(packageName)) step("deviceidle", "cmd", "deviceidle", "whitelist", "+$packageName")
-        // The runtime passes effective takeover, keeping grants enabled until deferred shutdown ends.
-        if (takeover) {
-            for (perm in PHONE_RUNTIME_PERMISSIONS) {
-                step("grant:${perm.substringAfterLast('.')}", "pm", "grant", packageName, perm)
-            }
-        }
-        if (Build.VERSION.SDK_INT >= 33) {
-            // Dialer call/recovery notifications remain necessary with gateway takeover off.
-            val needsNotifications = takeover || asHelper {
-                runCatching { dialerPlatform.state().holder == appPackage }
-                    .onFailure { log.append("notification-role-check=fail(${it.message})\n") }
-                    .getOrDefault(false)
-            }
-            if (needsNotifications) {
-                step("grant:POST_NOTIFICATIONS", "pm", "grant", packageName, "android.permission.POST_NOTIFICATIONS")
-            }
+        if (takeover && !dozeAllowlisted(packageName)) {
+            step("deviceidle", "cmd", "deviceidle", "whitelist", "+$packageName")
         }
         Log.i(TAG, "setup:\n$log")
         return health(packageName).apply { putString("setup_log", log.toString()) }
@@ -261,31 +248,7 @@ class PrivilegedService(context: Context) : IPrivilegedService.Stub() {
     private fun dozeAllowlisted(pkg: String) =
         ShellEnv.run("cmd", "deviceidle", "whitelist").out.lineSequence().any { it.trim().endsWith(",$pkg") || it.contains(",$pkg,") }
 
-    override fun setQuietMode(on: Boolean, flags: Int, savedState: String): String {
-        enforceCaller()
-        return asHelper { QuietProfile.apply(audioManager, on, flags, savedState) }
-    }
-
-    override fun setCompanionPowerMode(on: Boolean, packageName: String, savedState: String): String {
-        enforceCaller(packageName)
-        return PowerProfile.apply(on, packageName, savedState)
-    }
-
-    override fun remoteAction(action: String, arg: String): String {
-        enforceCaller()
-        return runCatching { RemoteActions.run(shellCtx, appPackage, action, arg) }
-            .getOrElse { Log.w(TAG, "remote action $action failed", it); "error: ${it.message}" }
-    }
-
     companion object {
         private const val TAG = "VsaPrivileged"
-        private val PHONE_RUNTIME_PERMISSIONS = listOf(
-            "android.permission.CALL_PHONE",
-            "android.permission.READ_PHONE_STATE",
-            "android.permission.SEND_SMS",
-            "android.permission.RECEIVE_SMS",
-            "android.permission.READ_CONTACTS",
-            "android.permission.READ_PHONE_NUMBERS",
-        )
     }
 }

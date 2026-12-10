@@ -14,7 +14,7 @@ interface IPrivilegedService {
     int getUid() = 1;
 
     /**
-     * Idempotent: appops, Doze allowlist, runtime grants, and the Telecom companion override, which
+     * Idempotent: appops, Doze allowlist, and the Telecom companion override, which
      * is added when [takeover] is true and removed otherwise. Returns health().
      */
     Bundle setup(String packageName, boolean takeover) = 2;
@@ -55,16 +55,4 @@ interface IPrivilegedService {
     /** Explicit restoration; only changes the role while this app still holds it. */
     Bundle restoreDefaultDialer(String previousHolder) = 11;
 
-    /**
-     * Companion power profile (fixed command set, never arbitrary shell). on=true records the
-     * current values and applies the saver profile, returning the recorded state as JSON;
-     * on=false restores from [savedState] and returns "". Extra lines go to the log.
-     */
-    String setCompanionPowerMode(boolean on, String packageName, String savedState) = 12;
-
-    /** Quiet companion mode (no sound / vibration / screen wake per flags); returns state JSON for restore. */
-    String setQuietMode(boolean on, int flags, String savedState) = 13;
-
-    /** Remote-control action from the main phone: mobile-data, hotspot, sms-role, role-holder. Returns a short result. */
-    String remoteAction(String action, String arg) = 14;
 }

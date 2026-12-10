@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="voice_permissions_required">"Разрешите доступ к телефону в настройках приложения, чтобы включить SIM-шлюз."</string>
     <string name="pbx_overview">"Обзор"</string>
     <string name="pbx_extensions">"Добавочные"</string>
     <string name="pbx_routes">"Маршруты"</string>
@@ -11,11 +12,11 @@
     <string name="pbx_bridge_ready">"SIM-шлюз готов"</string>
     <string name="pbx_bridge_ready_detail">"Звонки могут проходить между SIP и мобильной сетью."</string>
     <string name="pbx_waiting_sip">"Ожидается регистрация SIP"</string>
-    <string name="pbx_waiting_sip_detail">"Зарегистрируйте SIP-клиент в разделе «Добавочные» или подключите устройство SimBridge."</string>
-    <string name="pbx_relay_toggle">"Передавать звонки и SMS с SIM"</string>
+    <string name="pbx_waiting_sip_detail">"Создайте добавочный для SIP-клиента или привяжите устройство SimBridge."</string>
+    <string name="pbx_relay_toggle">"Передавать звонки с SIM"</string>
     <string name="pbx_gateway_checks">"Состояние шлюза"</string>
     <string name="pbx_sip_registration">"Регистрация SIP"</string>
-    <string name="pbx_phone_controls">"Управление телефоном"</string>
+    <string name="pbx_local_audio">"Звук шлюза"</string>
     <string name="pbx_inbound">"Входящие звонки"</string>
     <string name="pbx_local_inbound">"Вызов на SIM поступает всем зарегистрированным SIP-клиентам. Разговор получает тот, кто ответит первым."</string>
     <string name="pbx_external_inbound">"Звонок на SIM направляется на добавочный или DID внешней АТС. Пустое поле использует логин транка."</string>
@@ -39,7 +40,7 @@
     <string name="call_audio">"Доступ к звуку звонка"</string>
     <string name="ready">"Готов"</string>
     <string name="not_ready">"Пока недоступен"</string>
-    <string name="calls_stay">"Звонки и SMS остаются на этом телефоне"</string>
+    <string name="calls_stay">"Звонки остаются на этом телефоне"</string>
     <string name="turning_off">"Выключится после разговора"</string>
     <string name="turning_on">"Включится после разговора"</string>
     <string name="shizuku_not_running">"Shizuku недоступен"</string>
@@ -69,4 +70,6 @@
     <string name="sip_create_account">"Создать"</string>
     <string name="done">"Готово"</string>
     <string name="cancel">"Отмена"</string>
+    <string name="silent_in_call">"Приглушать звук телефона при передаче вызова"</string>
+    <string name="silent_in_call_details">"Разговор слышен в подключённом SIP-клиенте."</string>
 </resources>

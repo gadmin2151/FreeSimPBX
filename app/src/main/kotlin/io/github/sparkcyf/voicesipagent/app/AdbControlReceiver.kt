@@ -3,17 +3,15 @@ package io.github.sparkcyf.voicesipagent.app
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
-import io.github.sparkcyf.voicesipagent.sip.GatewayAlertKind
 
 /**
  * adb-only control (protected by the DUMP permission). Examples:
- *   adb shell am broadcast -n io.github.sparkcyf.voicesipagent/io.github.sparkcyf.voicesipagent.app.AdbControlReceiver --es op status
- *   ... --es op provision --es server pbx.example.org --ei port 5060 --es user gateway --es password '***' [--es target gateway]
+ *   adb shell am broadcast -n md.idomus.sipsimgateway/io.github.sparkcyf.voicesipagent.app.AdbControlReceiver --es op status
+ *   ... --es op provision --ei audio_method 2
  *   ... --es op setup | sip-restart | loopback --ez on true | takeover --ez on false
  *   ... --es op earpiece-mute --ez on false
  *   ... --es op sip-stack --es stack pjsua2|builtin
- *   ... --es op provision --es server sip.example.org --ei port 5061 --es transport tls --es domain sip.example.org [--es srtp optional]
- *   ... --es op sip-debug --ez on true      (pjsip info-level logs; off by default)
+ *   ... --es op sip-debug --ez on true
  */
 class AdbControlReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
@@ -28,8 +26,6 @@ class AdbControlReceiver : BroadcastReceiver() {
             "loopback" -> rt.setLoopbackTest(intent.getBooleanExtra("on", true))
             "takeover" -> rt.setTakeover(intent.getBooleanExtra("on", true))
             "earpiece-mute" -> rt.setMuteEarpiece(intent.getBooleanExtra("on", true))
-            "sms-test" -> rt.forwardSms(intent.getStringExtra("from") ?: "+10000000000",
-                intent.getStringExtra("text") ?: "test message from the gateway")
             "sip-debug" -> rt.setSipDebugLog(intent.getBooleanExtra("on", true))
             "sip-stack" -> {
                 val stack = SipStack.of(intent.getStringExtra("stack"))
@@ -54,21 +50,8 @@ class AdbControlReceiver : BroadcastReceiver() {
                     ),
                 )
             }
-            "power" -> rt.setCompanionPower(intent.getBooleanExtra("on", true))
-            "quiet" -> rt.setQuietFlags(intent.getIntExtra("flags", 0))   // 1 sound, 2 vibration, 4 screen
-            // Returns the pairing link as the broadcast result (adb prints it). Creates a key and
-            // password first if the gateway isn't paired yet.
-            "pair-link" -> {
-                val pw = rt.settings.registrarPassword.ifEmpty { rt.resetPairing() }
-                resultData = rt.pairing.pairingUri(pw)
-            }
             "test-call" -> rt.testCall(intent.getStringExtra("from") ?: "+905550000002")
             "legacy-udp" -> rt.setLegacyUdp(intent.getBooleanExtra("on", false))
-            "reg-password" -> rt.setRegistrarPassword(intent.getStringExtra("password") ?: "")
-            "alert-test" -> rt.alerts.post(
-                GatewayAlertKind.fromId(intent.getStringExtra("kind")) ?: GatewayAlertKind.OTHER,
-                intent.getStringExtra("text") ?: "Test alert from Free SIM PBX",
-            )
             else -> AppLog.w("adb control: unknown op '$op'")
         }
     }

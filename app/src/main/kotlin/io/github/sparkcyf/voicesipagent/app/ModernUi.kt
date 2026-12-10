@@ -33,7 +33,6 @@ import androidx.compose.material.icons.rounded.AccountTree
 import androidx.compose.material.icons.rounded.BatteryAlert
 import androidx.compose.material.icons.rounded.BatteryChargingFull
 import androidx.compose.material.icons.rounded.BatteryFull
-import androidx.compose.material.icons.rounded.BatterySaver
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Dashboard
@@ -66,10 +65,6 @@ import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
-import androidx.compose.material3.Checkbox
-import androidx.compose.material.icons.rounded.MobileOff
-import androidx.compose.material.icons.rounded.Vibration
-import androidx.compose.material.icons.rounded.NotificationsOff
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
@@ -285,8 +280,7 @@ internal fun ModernScreen(
 private fun LazyListScope.overview(rt: GatewayRuntime, health: HealthState, settings: GatewaySettings, setTakeover: (Boolean) -> Unit) {
     item { HeroCard(health, settings, setTakeover) }
     item { GatewayChecks(rt, health) }
-    item { DeviceControls(rt, health, settings) }
-    item { MmsCard(rt) }
+    item { LocalAudioCard(rt, settings.muteEarpiece) }
     item {
         val log by AppLog.tail.collectAsState()
         ActivityCard(log)
@@ -382,23 +376,14 @@ private fun GatewayChecks(rt: GatewayRuntime, h: HealthState) {
 }
 
 @Composable
-private fun DeviceControls(rt: GatewayRuntime, h: HealthState, settings: GatewaySettings) {
-    val power by rt.companionPower.collectAsState()
-    val quiet by rt.quietFlags.collectAsState()
-    GroupCard(stringResource(R.string.pbx_phone_controls)) {
-        SwitchRow(Icons.Rounded.BatterySaver, stringResource(R.string.companion_saver),
-            if (power) stringResource(R.string.companion_saver_on) else stringResource(R.string.companion_saver_off),
-            power, rt::setCompanionPower, enabled = h.shizuku == ShizukuConnector.State.CONNECTED)
-        QuietRow(Icons.Rounded.NotificationsOff, stringResource(R.string.no_sounds), stringResource(R.string.no_sounds_details),
-            quiet, 1, rt::setQuietFlags)
-        QuietRow(Icons.Rounded.Vibration, stringResource(R.string.no_vibration), stringResource(R.string.no_vibration_details),
-            quiet, 2, rt::setQuietFlags)
-        QuietRow(Icons.Rounded.MobileOff, stringResource(R.string.screen_off), stringResource(R.string.screen_off_details),
-            quiet, 4, rt::setQuietFlags)
-        QuietRow(Icons.Rounded.MobileOff, stringResource(R.string.oled_saver), stringResource(R.string.oled_saver_details),
-            quiet, 8, rt::setQuietFlags)
-        SwitchRow(Icons.AutoMirrored.Rounded.VolumeOff, stringResource(R.string.silent_in_call),
-            stringResource(R.string.silent_in_call_details), settings.muteEarpiece, rt::setMuteEarpiece)
+private fun LocalAudioCard(rt: GatewayRuntime, muteEarpiece: Boolean) {
+    GroupCard(stringResource(R.string.pbx_local_audio)) {
+        ListItem(colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+            leadingContent = { Icon(Icons.AutoMirrored.Rounded.VolumeOff, null, tint = MaterialTheme.colorScheme.onSurfaceVariant) },
+            headlineContent = { Text(stringResource(R.string.silent_in_call)) },
+            supportingContent = { Text(stringResource(R.string.silent_in_call_details)) },
+            trailingContent = { Switch(checked = muteEarpiece, onCheckedChange = rt::setMuteEarpiece) },
+        )
     }
 }
 
@@ -472,31 +457,6 @@ private fun StatusRow(icon: ImageVector, title: String, detail: String, ok: Bool
         trailingContent = {
             if (!(ok && neutralWhenOk)) Box(Modifier.size(10.dp).clip(CircleShape).background(if (ok) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error))
         },
-    )
-}
-
-@Composable
-private fun QuietRow(icon: ImageVector, title: String, detail: String, flags: Int, bit: Int, set: (Int) -> Unit) {
-    val on = flags and bit != 0
-    ListItem(
-        modifier = Modifier.clickable { set(if (on) flags and bit.inv() else flags or bit) }.padding(start = 24.dp),
-        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-        leadingContent = { Icon(icon, null, tint = MaterialTheme.colorScheme.onSurfaceVariant) },
-        headlineContent = { Text(title) },
-        supportingContent = { Text(detail + stringResource(R.string.saver_enabled)) },
-        trailingContent = { Checkbox(checked = on, onCheckedChange = { set(if (it) flags or bit else flags and bit.inv()) }) },
-    )
-}
-
-@Composable
-private fun SwitchRow(icon: ImageVector, title: String, detail: String, checked: Boolean, onChange: (Boolean) -> Unit, enabled: Boolean = true) {
-    ListItem(
-        modifier = Modifier.clickable(enabled = enabled) { onChange(!checked) },
-        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-        leadingContent = { Icon(icon, null, tint = MaterialTheme.colorScheme.onSurfaceVariant) },
-        headlineContent = { Text(title) },
-        supportingContent = { Text(detail) },
-        trailingContent = { Switch(checked = checked, onCheckedChange = onChange, enabled = enabled) },
     )
 }
 
@@ -576,35 +536,6 @@ private fun SecurityCard(rt: GatewayRuntime, current: String) {
         confirmButton = { TextButton({ qrPassword = rt.resetPairing(); confirmReset = false; showQr = true }) { Text(stringResource(R.string.new_key)) } },
         dismissButton = { TextButton({ confirmReset = false }) { Text(stringResource(R.string.cancel)) } },
     )
-}
-
-/** Picture and group messages need this app to be the SIM phone's SMS app. */
-@Composable
-private fun MmsCard(rt: GatewayRuntime) {
-    val ctx = LocalContext.current
-    var tick by remember { mutableStateOf(0) }
-    val isDefault = remember(tick) { MmsGateway.isDefaultSmsApp(ctx) }
-    val launcher = androidx.activity.compose.rememberLauncherForActivityResult(
-        androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult()) { tick++ }
-    GroupCard(stringResource(R.string.mms_group)) {
-        ListItem(
-            colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-            leadingContent = { Icon(Icons.Rounded.QrCode2, null, tint = if (isDefault) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant) },
-            headlineContent = { Text(if (isDefault) stringResource(R.string.on) else stringResource(R.string.off)) },
-            supportingContent = { Text(if (isDefault) stringResource(R.string.mms_enabled)
-                else stringResource(R.string.mms_disabled)) },
-        )
-        Row(Modifier.padding(horizontal = 20.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (!isDefault) Button(onClick = {
-                val rm = ctx.getSystemService(android.app.role.RoleManager::class.java)
-                runCatching { launcher.launch(rm.createRequestRoleIntent(android.app.role.RoleManager.ROLE_SMS)) }
-                    .onFailure { rt.control.smsApp(true) }
-            }) { Text(stringResource(R.string.make_sms_default)) }
-            else TextButton(onClick = {
-                runCatching { ctx.startActivity(android.content.Intent(android.provider.Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS)) }
-            }) { Text(stringResource(R.string.change_default_apps)) }
-        }
-    }
 }
 
 private fun qrBitmap(text: String, size: Int): Bitmap {
