@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="gateway_setup_title">"设置 SIM 网关"</string>
+    <string name="gateway_setup_phone">"电话与网关"</string>
+    <string name="gateway_setup_enabled">"SIM 网关已开启。"</string>
+    <string name="gateway_setup_service_status">"服务状态"</string>
+    <string name="gateway_setup_not_installed">"未安装服务应用"</string>
+    <string name="gateway_setup_installed">"已安装服务应用"</string>
+    <string name="gateway_setup_service_ready">"网关已获得服务访问权限。"</string>
+    <string name="gateway_setup_install_hint">"请安装独立的通话访问应用，然后返回这里。"</string>
+    <string name="gateway_setup_install">"安装服务应用"</string>
+    <string name="gateway_setup_start_steps">"先将手机连接到 Wi-Fi。若 Pixel 未显示开发者选项，请在「设置 → 关于手机」中连续点按七次版本号。然后打开「设置 → 系统 → 开发者选项」，启用无线调试。打开服务应用，按提示使用配对码配对，点击启动，然后返回这里。"</string>
+    <string name="gateway_setup_developer_settings">"打开开发者选项"</string>
+    <string name="gateway_setup_audio_sip">"通话音频与 SIP"</string>
+    <string name="gateway_setup_route_unavailable">"无可用的呼入 SIP 目标"</string>
+    <string name="gateway_setup_route_missing">"当前呼入路由没有可达的 SIP 目标。请检查对应分机的注册状态与呼叫路由。"</string>
+    <string name="gateway_setup_check_audio">"打开音频诊断"</string>
+    <string name="gateway_setup_local_sip">"请在「分机」中创建账户并启用 SIP over UDP。让 SIP 客户端连接到同一局域网，使用账户卡片中的地址与登录信息注册。"</string>
+    <string name="gateway_setup_open_extensions">"打开分机"</string>
+    <string name="gateway_setup_open_pbx">"打开 PBX 设置"</string>
+    <string name="gateway_setup_open_failed">"Android 无法打开此界面。"</string>
+</resources>

@@ -26,7 +26,8 @@ internal fun sipStatus(health: HealthState, settings: GatewaySettings): Int = wh
     health.sip.ready && settings.serverMode -> R.string.gateway_client_registered
     health.sip.ready -> R.string.gateway_pbx_registered
     !settings.sipConfigured -> R.string.gateway_sip_not_configured
-    health.sip.detail.startsWith("start failed:") || health.sip.detail == "no enabled SIP transport" -> R.string.gateway_sip_start_error
+    health.sip.detail.startsWith("start failed:") || health.sip.detail.startsWith("cannot bind ") ||
+        health.sip.detail == "no enabled SIP transport" -> R.string.gateway_sip_start_error
     health.sip.detail.startsWith("registration failed:") -> R.string.gateway_sip_registration_error
     settings.serverMode -> R.string.gateway_wait_client
     else -> R.string.gateway_wait_external_pbx

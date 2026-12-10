@@ -70,6 +70,7 @@ internal fun GatewaySettingsScreen(
     cancelDialer: () -> Unit,
     requestPhoneAccess: () -> Unit,
     requestNotificationAccess: () -> Unit,
+    openSetup: () -> Unit,
 ) {
     val settings by rt.settingsFlow.collectAsState()
     val health by rt.health.collectAsState()
@@ -82,7 +83,7 @@ internal fun GatewaySettingsScreen(
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             item { PermissionsCard(health, requestPhoneAccess, requestNotificationAccess) }
-            item { DiagnosticsCard(rt, settings, health, roleMessage, requestDialer) }
+            item { DiagnosticsCard(rt, settings, health, roleMessage, requestDialer, openSetup) }
             item { SipSettingsCard(rt, settings, health.settingsPending) }
             item { CallMethodsCard(rt, settings, health, requestDialer, restoreDialer, chooseDialer, cancelDialer) }
             item {
@@ -166,17 +167,15 @@ private fun PermissionsCard(h: HealthState, requestPhoneAccess: () -> Unit, requ
 }
 
 @Composable
-private fun DiagnosticsCard(rt: GatewayRuntime, settings: GatewaySettings, h: HealthState, roleMessage: String, requestDialer: () -> Unit) {
+private fun DiagnosticsCard(rt: GatewayRuntime, settings: GatewaySettings, h: HealthState, roleMessage: String,
+    requestDialer: () -> Unit, openSetup: () -> Unit) {
     var showLog by rememberSaveable { mutableStateOf(false) }
     val shizukuReady = h.shizuku == ShizukuConnector.State.CONNECTED
     GroupCard(stringResource(R.string.gateway_diagnostics)) {
         StatusRow(Icons.Rounded.Shield, stringResource(R.string.shizuku_helper),
             stringResource(shizukuStatus(h.shizuku)), shizukuReady)
-        if (!shizukuReady && h.shizuku != ShizukuConnector.State.STOPPED) {
-            SettingsContent {
-                Text(stringResource(shizukuHint(h.shizuku)), style = MaterialTheme.typography.bodyMedium)
-                ShizukuAction(rt, h.shizuku)
-            }
+        TextButton(onClick = openSetup, modifier = Modifier.padding(horizontal = 12.dp)) {
+            Text(stringResource(R.string.gateway_setup_title))
         }
         StatusRow(Icons.Rounded.Phone, stringResource(R.string.gateway_call_access),
             stringResource(callStatus(h, settings)), h.callAccessReady)
@@ -214,22 +213,6 @@ private fun DiagnosticsCard(rt: GatewayRuntime, settings: GatewaySettings, h: He
                     style = MaterialTheme.typography.bodySmall,
                 )
             }
-        }
-    }
-}
-
-@Composable
-internal fun ShizukuAction(rt: GatewayRuntime, state: ShizukuConnector.State) {
-    val context = LocalContext.current
-    if (state == ShizukuConnector.State.PERMISSION_REQUIRED) {
-        Button(onClick = { rt.shizuku.requestPermission() }) { Text(stringResource(R.string.allow_shizuku)) }
-    } else if (state == ShizukuConnector.State.SHIZUKU_NOT_RUNNING || state == ShizukuConnector.State.ERROR ||
-        state == ShizukuConnector.State.PERMISSION_DENIED) {
-        val intent = remember(context) { context.packageManager.getLaunchIntentForPackage("moe.shizuku.privileged.api") }
-        OutlinedButton(onClick = {
-            if (intent == null || !context.tryLaunch(intent)) context.openUrl("https://shizuku.rikka.app/guide/setup/")
-        }) {
-            Text(stringResource(if (intent == null) R.string.gateway_shizuku_guide else R.string.gateway_open_shizuku))
         }
     }
 }

@@ -35,10 +35,14 @@ import io.github.sparkcyf.voicesipagent.telephony.CellularEndpoint
 import io.github.sparkcyf.voicesipagent.telephony.CallSnapshot
 import io.github.sparkcyf.voicesipagent.telephony.GatewayInCallService
 import io.github.sparkcyf.voicesipagent.voice.CallEndpoint
+import io.github.sparkcyf.voicesipagent.voice.CallLeg
 import io.github.sparkcyf.voicesipagent.voice.EndpointStatus
 import io.github.sparkcyf.voicesipagent.voice.HangupCause
 import io.github.sparkcyf.voicesipagent.voice.LegState
+import io.github.sparkcyf.voicesipagent.voice.MediaPort
+import io.github.sparkcyf.voicesipagent.voice.Party
 import io.github.sparkcyf.voicesipagent.voice.PcmFormat
+import io.github.sparkcyf.voicesipagent.voice.VoiceFormat
 import io.github.sparkcyf.voicesipagent.voice.redactNumber
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -47,6 +51,12 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.ScheduledFuture
 import java.util.concurrent.ScheduledThreadPoolExecutor
 
+enum class SipEchoState {
+    IDLE, RINGING, ECHOING, FINISHED, NO_ANSWER, FAILED, CANCELLED;
+
+    val active get() = this == RINGING || this == ECHOING
+}
+
 data class HealthState(
     val shizuku: ShizukuConnector.State = ShizukuConnector.State.SHIZUKU_NOT_RUNNING,
     val shizukuDetail: String = "",
@@ -54,6 +64,8 @@ data class HealthState(
     val privileged: Map<String, Boolean>? = null,
     val privilegedDetail: String = "",
     val sip: EndpointStatus = EndpointStatus(false, "not configured"),
+    val inboundSipReady: Boolean = false,
+    val sipEcho: SipEchoState = SipEchoState.IDLE,
     val registeredExtensions: Set<String> = emptySet(),
     val sipUdpPort: Int? = null,
     val sipTlsPort: Int? = null,
@@ -151,6 +163,12 @@ class GatewayRuntime private constructor(context: Context) {
     val battery: StateFlow<BatteryInfo.State?> = _battery
     private var bridge: CallBridge? = null
     private var echo: EchoEndpoint? = null
+    private var sipEchoLeg: CallLeg? = null
+    private var sipEchoThread: Thread? = null
+    private val sipEchoListener: CallLeg.Listener = object : CallLeg.Listener {
+        override fun onStateChanged(leg: CallLeg, state: LegState) = updateSipEcho(leg)
+        override fun onMediaChanged(leg: CallLeg, media: MediaPort?) = updateSipEcho(leg)
+    }
     private var started = false
     private var pendingSettings: GatewaySettings? = null
     private var restartPending = false
@@ -203,6 +221,7 @@ class GatewayRuntime private constructor(context: Context) {
         cellular.onCallsChanged = { snapshot ->
             _health.update { it.copy(calls = snapshot, inCallServiceBound = CellularEndpoint.isInCallServiceBound) }
             worker.execute {
+                if (snapshot.count > 0) finishSipEcho(SipEchoState.CANCELLED, HangupCause.NORMAL)
                 syncForegroundService()
                 if (!cellular.hasCalls && _health.value.session == null) applyDeferredChanges()
             }
@@ -461,7 +480,8 @@ class GatewayRuntime private constructor(context: Context) {
             (h.loopbackTest || h.sip.ready)
         _health.update {
             it.copy(callAccessReady = access, phonePermissionGranted = callingPermissions,
-                notificationsEnabled = notificationsEnabled, audioReady = audio, cellularReady = ready, readinessDetail = detail)
+                notificationsEnabled = notificationsEnabled, audioReady = audio, cellularReady = ready, readinessDetail = detail,
+                inboundSipReady = sipAgent?.hasInboundDestination() == true)
         }
         cellular.setReadiness(ready, detail)
         syncForegroundService(retryForeground)
@@ -653,11 +673,12 @@ class GatewayRuntime private constructor(context: Context) {
     }
 
     private fun stopSip(releaseLibrary: Boolean = false) {
+        finishSipEcho(SipEchoState.CANCELLED, HangupCause.NORMAL)
         advertiser.stop()
         val previous = sip
         sip = null
         (previous as? SipUserAgent)?.stop()
-        _health.update { it.copy(registeredExtensions = emptySet(), sipUdpPort = null, sipTlsPort = null) }
+        _health.update { it.copy(registeredExtensions = emptySet(), sipUdpPort = null, sipTlsPort = null, inboundSipReady = false) }
     }
 
     private fun refreshSipRegistration() {
@@ -741,6 +762,7 @@ class GatewayRuntime private constructor(context: Context) {
             val description = describe(session)
             worker.execute {
                 if (bridge !== b) return@execute
+                if (session.endedAtMs == null) finishSipEcho(SipEchoState.CANCELLED, HangupCause.NORMAL)
                 _health.update { it.copy(session = description) }
                 syncForegroundService()
                 if (session.endedAtMs != null && !cellular.hasCalls) applyDeferredChanges()
@@ -826,6 +848,7 @@ class GatewayRuntime private constructor(context: Context) {
         sipAgent?.updateRegistrarAccounts(accounts)
         sipAgent?.setInboundExtensions(selected)
         _settings.value = updated
+        updateReadiness()
         pendingSettings = pendingSettings?.let {
             it.copy(registrarAccounts = accounts, inboundExtensions = it.inboundExtensions?.intersect(accounts.keys))
         }
@@ -888,30 +911,69 @@ class GatewayRuntime private constructor(context: Context) {
      * echoes the SIP client's microphone with a short delay for up to 60 seconds.
      */
     fun testCall(from: String) = worker.execute {
-        if (hasActiveWork()) return@execute
-        val s = sipAgent ?: run { AppLog.w("test call: SIP not running"); return@execute }
-        if (!s.hasInboundDestination()) return@execute
-        val leg = s.dial("phone", io.github.sparkcyf.voicesipagent.voice.Party(from, "Free SIM PBX test call"))
-        AppLog.i("test call ringing the main phones")
-        leg.addListener(object : io.github.sparkcyf.voicesipagent.voice.CallLeg.Listener {
-            override fun onMediaChanged(leg: io.github.sparkcyf.voicesipagent.voice.CallLeg, media: io.github.sparkcyf.voicesipagent.voice.MediaPort?) {
-                if (media == null) return
-                Thread({
-                    val line = ArrayDeque<ShortArray>()
-                    val end = System.currentTimeMillis() + 60_000
-                    var next = System.nanoTime()
-                    while (leg.state != LegState.ENDED && System.currentTimeMillis() < end) {
-                        line.addLast(media.readFrame())
-                        media.writeFrame(if (line.size > 20) line.removeFirst() else media.format.silence())
-                        next += 20_000_000
-                        val wait = (next - System.nanoTime()) / 1_000_000
-                        if (wait > 0) Thread.sleep(wait)
-                    }
-                    if (leg.state != LegState.ENDED) leg.hangup(HangupCause.NORMAL)
-                    AppLog.i("test call ended")
-                }, "test-call").start()
+        if (hasActiveWork() || sipEchoLeg != null) return@execute
+        val s = sipAgent?.takeIf { it.hasInboundDestination() }
+        if (s == null) {
+            _health.update { it.copy(sipEcho = SipEchoState.FAILED) }
+            return@execute
+        }
+        val target = if (settings.serverMode) "phone" else settings.inboundTarget.ifBlank { settings.username }
+        val leg = s.dial(target, Party(from, "Free SIM PBX test call"))
+        sipEchoLeg = leg
+        _health.update { it.copy(sipEcho = SipEchoState.RINGING) }
+        leg.addListener(sipEchoListener)
+        updateSipEcho(leg)
+    }
+
+    fun cancelSipEcho() = worker.execute { finishSipEcho(SipEchoState.CANCELLED, HangupCause.NORMAL) }
+
+    private fun updateSipEcho(leg: CallLeg): Unit = worker.execute {
+        if (leg !== sipEchoLeg) return@execute
+        if (leg.state == LegState.ENDED) {
+            val result = when {
+                _health.value.sipEcho == SipEchoState.ECHOING -> SipEchoState.FINISHED
+                leg.endCause == HangupCause.NO_ANSWER -> SipEchoState.NO_ANSWER
+                else -> SipEchoState.FAILED
             }
-        })
+            finishSipEcho(result)
+            return@execute
+        }
+        val media = leg.media ?: return@execute
+        if (leg.state != LegState.CONNECTED || sipEchoThread != null) return@execute
+        _health.update { it.copy(sipEcho = SipEchoState.ECHOING) }
+        sipEchoThread = Thread({
+            val line = ArrayDeque<ShortArray>()
+            val frameNs = TimeUnit.MILLISECONDS.toNanos(VoiceFormat.FRAME_MS.toLong())
+            val echoFrames = 400 / VoiceFormat.FRAME_MS
+            var next = System.nanoTime()
+            val end = next + TimeUnit.SECONDS.toNanos(60)
+            val result = try {
+                while (leg.state == LegState.CONNECTED && leg.media === media && System.nanoTime() < end) {
+                    line.addLast(media.readFrame())
+                    media.writeFrame(if (line.size > echoFrames) line.removeFirst() else media.format.silence())
+                    next += frameNs
+                    val wait = next - System.nanoTime()
+                    if (wait > 0) TimeUnit.NANOSECONDS.sleep(wait)
+                }
+                SipEchoState.FINISHED
+            } catch (_: InterruptedException) {
+                return@Thread
+            } catch (e: Exception) {
+                AppLog.w("SIP echo failed", e)
+                SipEchoState.FAILED
+            }
+            worker.execute { if (leg === sipEchoLeg) finishSipEcho(result, HangupCause.NORMAL) }
+        }, "sip-echo").apply { isDaemon = true; start() }
+    }
+
+    private fun finishSipEcho(result: SipEchoState, cause: HangupCause? = null) {
+        val leg = sipEchoLeg ?: return
+        sipEchoLeg = null
+        leg.removeListener(sipEchoListener)
+        sipEchoThread?.interrupt()
+        sipEchoThread = null
+        if (cause != null && leg.state != LegState.ENDED) leg.hangup(cause)
+        _health.update { it.copy(sipEcho = result) }
     }
 
     fun restartSip() = worker.execute {

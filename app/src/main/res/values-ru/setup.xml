@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="gateway_setup_title">"Настроить SIM-шлюз"</string>
+    <string name="gateway_setup_phone">"Телефон и шлюз"</string>
+    <string name="gateway_setup_enabled">"SIM-шлюз включён."</string>
+    <string name="gateway_setup_service_status">"Состояние службы"</string>
+    <string name="gateway_setup_not_installed">"Приложение службы не установлено"</string>
+    <string name="gateway_setup_installed">"Приложение службы установлено"</string>
+    <string name="gateway_setup_service_ready">"Шлюз получил доступ к службе."</string>
+    <string name="gateway_setup_install_hint">"Установите отдельное приложение службы доступа, затем вернитесь сюда."</string>
+    <string name="gateway_setup_install">"Установить приложение службы"</string>
+    <string name="gateway_setup_start_steps">"Подключите телефон к Wi‑Fi. Если меню «Для разработчиков» скрыто, на Pixel откройте «Настройки → О телефоне» и семь раз нажмите «Номер сборки». Затем откройте «Настройки → Система → Для разработчиков» и включите «Беспроводная отладка». Откройте приложение службы, выполните сопряжение по коду, нажмите «Запустить» и вернитесь сюда."</string>
+    <string name="gateway_setup_developer_settings">"Открыть настройки разработчика"</string>
+    <string name="gateway_setup_audio_sip">"Звук звонков и SIP"</string>
+    <string name="gateway_setup_route_unavailable">"Нет доступного SIP-адресата"</string>
+    <string name="gateway_setup_route_missing">"У входящего маршрута сейчас нет доступного SIP-адресата. Проверьте регистрацию нужных добавочных и маршрут вызова."</string>
+    <string name="gateway_setup_check_audio">"Открыть диагностику звука"</string>
+    <string name="gateway_setup_local_sip">"В разделе «Добавочные» создайте аккаунт и включите SIP по UDP. Подключите клиент в той же локальной сети по адресу и данным из карточки аккаунта."</string>
+    <string name="gateway_setup_open_extensions">"Открыть добавочные"</string>
+    <string name="gateway_setup_open_pbx">"Открыть настройки АТС"</string>
+    <string name="gateway_setup_open_failed">"Android не смог открыть этот экран."</string>
+</resources>

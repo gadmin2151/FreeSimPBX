@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="sip_echo_stop">Завершить тест SIP</string>
+    <string name="sip_echo_ringing">Ответьте на тестовый звонок в SIP-клиенте.</string>
+    <string name="sip_echo_active">Скажите несколько слов в SIP-клиенте. Вы должны услышать свой голос.</string>
+    <string name="sip_echo_finished">Тест SIP завершён. Если вы слышали свой голос, звук SIP работает.</string>
+    <string name="sip_echo_no_answer">SIP-клиент не ответил на тестовый звонок.</string>
+    <string name="sip_echo_failed">Тест SIP не завершился. Проверьте регистрацию клиента и доступ к звуку.</string>
+    <string name="sip_echo_cancelled">Тест SIP остановлен.</string>
+</resources>

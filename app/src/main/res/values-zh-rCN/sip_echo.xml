@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="sip_echo_stop">结束 SIP 测试</string>
+    <string name="sip_echo_ringing">请在 SIP 客户端接听测试通话。</string>
+    <string name="sip_echo_active">在 SIP 客户端说几句话，确认能否听到自己的声音。</string>
+    <string name="sip_echo_finished">SIP 测试已结束。如果听到了自己的声音，SIP 音频工作正常。</string>
+    <string name="sip_echo_no_answer">SIP 客户端没有接听测试通话。</string>
+    <string name="sip_echo_failed">SIP 测试未完成。请检查客户端注册和音频。</string>
+    <string name="sip_echo_cancelled">SIP 测试已停止。</string>
+</resources>

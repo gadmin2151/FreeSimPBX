@@ -184,7 +184,7 @@ internal fun ModernScreen(
     tab: PbxTab,
     onTab: (PbxTab) -> Unit,
     setTakeover: (Boolean) -> Unit,
-    requestPhoneAccess: () -> Unit,
+    openSetup: () -> Unit,
     openAdvanced: () -> Unit,
 ) {
     val health by rt.health.collectAsState()
@@ -244,7 +244,7 @@ internal fun ModernScreen(
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 when (tab) {
-                    PbxTab.Overview -> overview(rt, health, settings, setTakeover, requestPhoneAccess)
+                    PbxTab.Overview -> overview(rt, health, settings, setTakeover, openSetup)
                     PbxTab.Extensions -> {
                         item { PageHeading(R.string.pbx_extensions, R.string.pbx_extensions_intro) }
                         if (settings.serverMode) {
@@ -274,8 +274,8 @@ internal fun ModernScreen(
 }
 
 private fun LazyListScope.overview(rt: GatewayRuntime, health: HealthState, settings: GatewaySettings,
-    setTakeover: (Boolean) -> Unit, requestPhoneAccess: () -> Unit) {
-    item { HeroCard(health, settings, setTakeover, requestPhoneAccess) }
+    setTakeover: (Boolean) -> Unit, openSetup: () -> Unit) {
+    item { HeroCard(health, settings, setTakeover, openSetup) }
     item { GatewayChecks(rt, health, settings) }
     item { LocalAudioCard(rt, settings.muteEarpiece) }
 }
@@ -292,9 +292,10 @@ private fun PageHeading(title: Int, detail: Int? = null) {
 }
 
 @Composable
-private fun HeroCard(h: HealthState, settings: GatewaySettings, setTakeover: (Boolean) -> Unit, requestPhoneAccess: () -> Unit) {
+private fun HeroCard(h: HealthState, settings: GatewaySettings, setTakeover: (Boolean) -> Unit, openSetup: () -> Unit) {
     val missingPhoneAccess = settings.takeover && !h.phonePermissionGranted
-    val ready = settings.takeover && h.phonePermissionGranted && h.cellularReady && h.sip.ready && !h.loopbackTest &&
+    val sipReady = h.sip.ready && (!settings.serverMode || h.inboundSipReady)
+    val ready = settings.takeover && h.phonePermissionGranted && h.cellularReady && sipReady && !h.loopbackTest &&
         !h.takeoverOnPending && !h.takeoverOffPending
     val title = when {
         h.takeoverOffPending -> R.string.turning_off
@@ -307,6 +308,7 @@ private fun HeroCard(h: HealthState, settings: GatewaySettings, setTakeover: (Bo
         !h.audioReady -> audioStatus(h, settings)
         h.loopbackTest -> R.string.gateway_echo_test
         !h.sip.ready -> R.string.pbx_waiting_sip
+        !sipReady -> R.string.gateway_setup_route_unavailable
         else -> R.string.setting_up
     }
     val detail = when {
@@ -320,6 +322,7 @@ private fun HeroCard(h: HealthState, settings: GatewaySettings, setTakeover: (Bo
         !h.sip.ready && settings.serverMode && sipStatus(h, settings) == R.string.gateway_wait_client ->
             stringResource(R.string.pbx_waiting_sip_detail)
         !h.sip.ready -> stringResource(sipStatus(h, settings))
+        !sipReady -> stringResource(R.string.gateway_setup_route_missing)
         else -> null
     }
     val shape = RoundedCornerShape(22.dp)
@@ -343,11 +346,9 @@ private fun HeroCard(h: HealthState, settings: GatewaySettings, setTakeover: (Bo
                     color = Color(0xFFDAFBB8), modifier = Modifier.padding(top = 6.dp))
             }
         }
-        if (missingPhoneAccess) {
-            Button(onClick = requestPhoneAccess, colors = ButtonDefaults.buttonColors(
-                containerColor = Color(0xFFDEF2D4), contentColor = Evergreen,
-            )) { Text(stringResource(R.string.gateway_request_phone_access)) }
-        }
+        Button(onClick = openSetup, colors = ButtonDefaults.buttonColors(
+            containerColor = Color(0xFFDEF2D4), contentColor = Evergreen,
+        )) { Text(stringResource(R.string.gateway_setup_title)) }
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Text(stringResource(R.string.pbx_relay_toggle), color = Color.White,
                 style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
@@ -364,9 +365,6 @@ private fun GatewayChecks(rt: GatewayRuntime, h: HealthState, settings: GatewayS
     GroupCard(stringResource(R.string.pbx_gateway_checks)) {
         StatusRow(Icons.Rounded.Shield, stringResource(R.string.shizuku_helper),
             stringResource(shizukuStatus(h.shizuku)), helperReady)
-        if (settings.takeover && h.phonePermissionGranted && !helperReady) {
-            Column(Modifier.padding(start = 56.dp, bottom = 8.dp, end = 20.dp)) { ShizukuAction(rt, h.shizuku) }
-        }
         StatusRow(Icons.AutoMirrored.Rounded.PhoneForwarded, stringResource(R.string.gateway_call_access),
             stringResource(callStatus(h, settings)), h.callAccessReady)
         StatusRow(Icons.Rounded.Smartphone, stringResource(R.string.pbx_sip_registration),

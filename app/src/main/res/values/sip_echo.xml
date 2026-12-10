@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="sip_echo_stop">End SIP test</string>
+    <string name="sip_echo_ringing">Answer the test call in your SIP client.</string>
+    <string name="sip_echo_active">Speak into the SIP client and listen for your voice.</string>
+    <string name="sip_echo_finished">SIP test ended. If you heard your voice, SIP audio worked.</string>
+    <string name="sip_echo_no_answer">The SIP client did not answer the test call.</string>
+    <string name="sip_echo_failed">The SIP test could not complete. Check the client registration and audio.</string>
+    <string name="sip_echo_cancelled">SIP test stopped.</string>
+</resources>

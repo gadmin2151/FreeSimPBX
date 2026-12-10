@@ -74,9 +74,7 @@ internal fun SipAccountsCard(rt: GatewayRuntime, settings: GatewaySettings, host
         Button(onClick = { newAccount = true }, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp)) {
             Text(stringResource(R.string.sip_add_account))
         }
-        val ringTargets = settings.inboundExtensions
-        val canRing = health.sip.ready && (ringTargets == null || health.registeredExtensions.any { it in ringTargets })
-        if (canRing) {
+        if (health.inboundSipReady && !health.sipEcho.active) {
             TextButton(
                 onClick = { rt.testCall("100") },
                 enabled = health.calls.count == 0 && health.session == null,
@@ -84,6 +82,24 @@ internal fun SipAccountsCard(rt: GatewayRuntime, settings: GatewaySettings, host
             ) {
                 Text(stringResource(R.string.extension_test_call))
             }
+        }
+        if (health.sipEcho.active) {
+            TextButton(onClick = rt::cancelSipEcho, modifier = Modifier.padding(horizontal = 12.dp)) {
+                Text(stringResource(R.string.sip_echo_stop))
+            }
+        }
+        val echoStatus = when (health.sipEcho) {
+            SipEchoState.IDLE -> null
+            SipEchoState.RINGING -> R.string.sip_echo_ringing
+            SipEchoState.ECHOING -> R.string.sip_echo_active
+            SipEchoState.FINISHED -> R.string.sip_echo_finished
+            SipEchoState.NO_ANSWER -> R.string.sip_echo_no_answer
+            SipEchoState.FAILED -> R.string.sip_echo_failed
+            SipEchoState.CANCELLED -> R.string.sip_echo_cancelled
+        }
+        if (echoStatus != null) {
+            Text(stringResource(echoStatus), style = MaterialTheme.typography.bodyMedium,
+                modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp))
         }
     }
 
